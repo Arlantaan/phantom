@@ -52,7 +52,8 @@
   .col { max-width: var(--col); margin: 0 auto; padding: 0 20px; }
 
   /* empty state: greeting and composer in the middle of the screen */
-  .main.empty .scroll { display: flex; flex-direction: column; justify-content: center; }
+  /* "safe": centred when there is room, but never pushed up under the top bar on a short screen */
+  .main.empty .scroll { display: flex; flex-direction: column; justify-content: safe center; }
   .greet { text-align: center; padding: 0 20px 26px; }
   .greet h1 { font-size: 30px; font-weight: 500; letter-spacing: -.01em; margin: 0; line-height: 1.25; }
   .greet h1 .grad-text { font-weight: 600; }
@@ -242,3 +243,7 @@
 /* tools in the + menu */
 .photo-menu hr { border: 0; border-top: 1px solid rgba(255,255,255,.08); margin: 4px 6px; }
 .toolchip { color: var(--brand-2); font-weight: 600; padding: 6px 6px 6px 12px; }
+
+/* the logo in the top bar (phones, where the sidebar is hidden) */
+.top .title { gap: 10px; }
+.top .top-logo { width: 28px; height: 28px; border-radius: 8px; box-shadow: 0 0 10px rgba(16,185,129,.35); }

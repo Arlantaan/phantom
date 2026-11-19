@@ -9,6 +9,7 @@ const MARKUP = `
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 8h16M4 16h10"/></symbol>
+  <symbol id="i-newchat" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/><path d="M12 8v7M8.5 11.5h7"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
@@ -76,9 +77,9 @@ const MARKUP = `
     <header class="top">
       <button class="iconbtn only-narrow" id="open-side" aria-label="Open sidebar"><svg class="i"><use href="#i-menu"/></svg></button>
       <button class="iconbtn only-collapsed" id="expand-side" aria-label="Open sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
-      <div class="title"><span>PHANTOM</span><span class="badge muted" id="where">…</span></div>
+      <div class="title"><img class="top-logo only-narrow" src="${new URL("./brand/icon-192.png", import.meta.url).href}" alt=""><span>PHANTOM</span><span class="badge muted" id="where">…</span></div>
       <span class="spacer"></span>
-      <button class="iconbtn only-narrow" id="new-chat-top" aria-label="New chat"><svg class="i"><use href="#i-edit"/></svg></button>
+      <button class="iconbtn only-narrow" id="new-chat-top" aria-label="New chat" title="New chat"><svg class="i"><use href="#i-newchat"/></svg></button>
     </header>
 
     <div class="scroll" id="scroll">
