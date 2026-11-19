@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#050806">
+<meta name="description" content="PHANTOM: ask anything with AI that runs on your own device, even with no internet. Cloud AI steps in only when needed.">
+<title>PHANTOM</title>
+<link rel="icon" href="./phantom.svg" type="image/svg+xml">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./phantom.css">
+<link rel="stylesheet" href="./chat.css">
+</head>
+<body>
+<script type="module">
+// PHANTOM on the web: this browser is the station. Firebase AI Logic hybrid inference answers here:
+// Gemini Nano on this device first, Gemini in the cloud only as the fallback.
+import { startChat, icon, esc } from "./chat.js";
+import { createAI } from "./ai.js";
+
+// A PHANTOM station serving this page to its own machine has a registered App Check debug token; the
+// hosted site has none and uses reCAPTCHA Enterprise.
+let debugToken = null;
+try { debugToken = (await import("./appcheck-debug.local.js")).APP_CHECK_DEBUG_TOKEN || null; } catch {}
+const aiReady = createAI({ debugToken });
+
+let chat = null;   // the chat UI, once started
+const local = { device: "checking", photoLocal: false, pct: null, appcheck: "checking" };
+async function checkLocal() {
+  const ai = await aiReady;
+  Object.assign(local, await ai.deviceStatus());
+  local.appcheck = await ai.appCheckStatus();
+  chat?.refresh();
+}
+
+let installPrompt = null;   // Chrome's "install this app" prompt, when it offers one
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; chat?.refresh(); });
+addEventListener("appinstalled", () => { installPrompt = null; chat?.refresh(); });
+
+const LOCAL_TEXT = {
+  available: ["Ready", "device", "Gemini Nano runs on this device. Questions are answered here, even with no internet."],
+  downloadable: ["Not downloaded yet", "muted", "Tap anywhere and PHANTOM fetches Gemini Nano once (a few GB). After that it answers here, offline."],
+  downloading: ["Downloading…", "warn", "Gemini Nano is downloading. You can keep asking: the cloud answers meanwhile."],
+  unavailable: ["Not on this device", "muted", "This device can't run Gemini Nano, so the cloud answers. In Chrome on a laptop with 16 GB of RAM, it can."],
+  unsupported: ["Not in this browser", "muted", "Open PHANTOM in Google Chrome on a computer for AI that runs offline."],
+  fake: ["Test build only", "muted", "This browser has a stand-in model, not Gemini Nano. Use Google Chrome."],
+  checking: ["Checking…", "muted", ""],
+};
+
+chat = startChat({
+  kind: "device",
+  navLabel: "This device",
+  fine: "Answered by AI on this device, or the cloud when it can't. Check anything important.",
+  async info() { return { name: local.device === "available" ? "Local AI" : "This device" }; },
+  async send({ q, image, onText }) {
+    const ai = await aiReady;
+    const a = await ai.run({ question: q, image: image ? { mimeType: "image/jpeg", data: image } : null, online: navigator.onLine, onText });
+    if (a.stub) local.device = "fake";
+    return { answer: a.text, route: a.route, model: a.model };
+  },
+  async wait() { return { state: "waiting" }; },
+  page(_, el) {
+    const [label, tone, text] = LOCAL_TEXT[local.device] || [local.device, "muted", ""];
+    const cloud = { verified: ["Ready", "cloud"], rejected: ["Blocked", "bad"], offline: ["Offline", "muted"], checking: ["Checking…", "muted"] }[local.appcheck];
+    el.innerHTML = `<h2>This device</h2><p class="lead">PHANTOM answers on this device first. The cloud only helps when it has to.</p>` +
+      `<div class="station"><span class="ic">${icon("chip")}</span><div><b>Local AI</b> <span class="badge ${tone}">${esc(local.pct != null ? `Downloading ${local.pct}%` : label)}</span>` +
+      `<div class="fp">Gemini Nano in Chrome</div><p class="lead" style="margin:0 0 10px">${esc(text)}</p>` +
+      (local.device === "available" ? `<div class="offers"><span class="chip">${icon("nosignal")}Works offline</span>` +
+        (local.photoLocal ? `<span class="chip">${icon("camera")}Reads photos</span>` : "") + `</div>` : "") +
+      `</div></div>` +
+      `<div class="station" style="margin-top:10px"><span class="ic">${icon("cloud")}</span><div><b>Cloud fallback</b> <span class="badge ${cloud[1]}">${cloud[0]}</span>` +
+      `<div class="fp">Gemini through Firebase AI Logic, protected by App Check</div></div></div>` +
+      (installPrompt ? `<div class="station" style="margin-top:10px"><span class="ic">${icon("down")}</span><div><b>Install PHANTOM</b>` +
+        `<p class="lead" style="margin:4px 0 10px">Keep PHANTOM on this device. It opens and answers with no internet.</p>` +
+        `<button class="btn primary" id="install">${icon("down")}Install</button></div></div>` : "") +
+      `<div class="how"><div>${icon("lock")}<span>Your questions and photos stay on this device when local AI answers.</span></div>` +
+      `<div>${icon("relay")}<span>At airports, stations and travel points, a PHANTOM station shares its local AI with every phone nearby, with no SIM or data needed.</span></div></div>`;
+    el.querySelector("#install")?.addEventListener("click", async () => { await installPrompt?.prompt(); installPrompt = null; chat?.refresh(); });
+  },
+});
+checkLocal();
+addEventListener("online", checkLocal);
+
+// Chrome includes Gemini Nano but only downloads it after a tap or click. No button: the first tap or key
+// press anywhere starts it, if this device doesn't have the model yet. The cloud answers meanwhile.
+async function fetchLocalModel() {
+  if (local.device !== "downloadable") return;
+  local.device = "downloading"; local.pct = 0; chat?.refresh();
+  try { await (await aiReady).downloadLocal((p) => { local.pct = Math.round(p * 100); chat?.refresh(); }); } catch {}
+  local.pct = null; await checkLocal();
+}
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => { fetchLocalModel(); aiReady.then((ai) => ai.fetchPending()); }, { capture: true });
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});   // works offline after the first visit
+</script>
+</body>
+</html>

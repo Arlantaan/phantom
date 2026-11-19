@@ -1,0 +1,14 @@
+cryptography==50.0.2
+fastapi==0.163.1
+httpx==0.28.1
+pytest==9.2.0
+uvicorn==0.54.0
+# Bluetooth bridge (phones over Bluetooth Low Energy)
+bleak==3.1.0
+# Wi-Fi Direct station link (Windows only)
+winrt-runtime==4.1.0 ; sys_platform == "win32"
+winrt-Windows.Devices.WiFiDirect==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Devices.Enumeration==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Security.Credentials==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Foundation==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==4!10.0.28000.2957 ; sys_platform == "win32"

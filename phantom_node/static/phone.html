@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#050806">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>PHANTOM</title>
+<link rel="icon" href="/static/phantom.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/phantom.css">
+<link rel="stylesheet" href="/static/chat.css">
+</head>
+<body>
+<script type="module">
+// The no-app phone page: any phone on a PHANTOM station's Wi-Fi asks here, with no SIM, no data and no
+// internet. The station's own AI answers (local first, cloud as the fallback).
+import { startChat, icon, esc } from "/static/chat.js";
+
+const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+startChat({
+  kind: "station",
+  navLabel: "Stations",
+  fine: "Answered by AI on a PHANTOM station near you. Check anything important.",
+  async info() {
+    const s = await (await fetch("/v1/info")).json();
+    return { name: s.name, node: s.node };
+  },
+  async send({ client, q, image }) {
+    const body = { client, q };
+    if (image) body.image = image;
+    const r = await post("/v1/guest/ask", body);
+    if (!r.ok) throw new Error(r.status);
+    return { id: (await r.json()).id };
+  },
+  // Returns at once when more of a streaming answer has been written, so words appear as they are written.
+  async wait(id, have = 0) { return (await fetch(`/v1/answers/${id}?wait=15&have=${have}`)).json(); },
+  page(station, el) {
+    el.innerHTML = `<h2>Stations</h2><p class="lead">Where your answers come from. No SIM card or mobile data needed.</p>` +
+      (station
+        ? `<div class="station"><span class="ic">${icon("radio")}</span><div><b>${esc(station.name)}</b> <span class="badge device">Connected</span>` +
+          `<div class="fp">ID ${esc(String(station.node).slice(0, 12))}</div><div class="offers">` +
+          `<span class="chip">${icon("chip")}Local AI</span><span class="chip">${icon("cloud")}Cloud fallback</span>` +
+          `<span class="chip">${icon("camera")}Photos</span><span class="chip">${icon("lock")}Signed answers</span></div></div></div>`
+        : `<div class="station"><span class="ic">${icon("radio")}</span><div><b>Finding a station…</b><div class="fp">Join a PHANTOM station's Wi-Fi, or scan its QR code.</div></div></div>`) +
+      `<div class="how"><div>${icon("nosignal")}<span>This station answers with AI on its own machine. When it has internet, the cloud helps with what local AI can't.</span></div>` +
+      `<div>${icon("lock")}<span>Every answer is signed by the station, so nobody in between can change it.</span></div>` +
+      `<div>${icon("relay")}<span>With the PHANTOM app, your phone also finds stations and phones broadcasting AI over Bluetooth and Wi-Fi, and can broadcast AI to others.</span></div></div>`;
+  },
+});
+</script>
+</body>
+</html>

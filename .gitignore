@@ -1,0 +1,14 @@
+.venv/
+data/
+__pycache__/
+.pytest_cache/
+dist/
+phantom_node/static/*.local.js
+phantom-test-*/
+pytest-of-*/
+data2/
+.shot-profile/
+.shot-profile*/
+.firebase/
+*.log
+firebase-debug*.log

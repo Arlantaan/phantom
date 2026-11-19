@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#050806">
+<title>PHANTOM</title>
+<link rel="stylesheet" href="./phantom.css">
+<link rel="stylesheet" href="./chat.css">
+</head>
+<body>
+<script type="module">
+// The PHANTOM Android app's screen: the same chat as the web. This phone can't run AI itself, so it asks
+// PHANTOM: a station's local AI over Bluetooth or Wi-Fi first, and the cloud (over this phone's own data,
+// or a station's) only as the fallback. The engine is native (Node.kt); PhantomApp is its bridge.
+import { startChat, icon, esc } from "./chat.js";
+
+const app = window.PhantomApp;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const json = (s) => { try { return JSON.parse(s); } catch { return {}; } };
+let lastInfo = null;
+
+// Bluetooth carries a message in at most 255 packets of up to 508 bytes. Shrink a photo until its base64
+// fits well inside that (about 90 KB, ~180 packets): 640-800 px is plenty for signs, tickets and labels.
+const BT_PHOTO_CHARS = 90_000;
+async function fitPhoto(b64) {
+  if (b64.length <= BT_PHOTO_CHARS) return b64;
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = "data:image/jpeg;base64," + b64; });
+  for (const [side, quality] of [[800, 0.7], [720, 0.6], [640, 0.55], [560, 0.5], [480, 0.45], [400, 0.4]]) {
+    const s = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const out = c.toDataURL("image/jpeg", quality).split(",", 2)[1];
+    if (out.length <= BT_PHOTO_CHARS) return out;
+  }
+  throw new Error("photo too detailed to send");
+}
+
+// The phone's own voice: speech becomes text on the phone (offline where it can), answers are read aloud
+// by the phone's text-to-speech. Only text ever travels to the station.
+const pv = window.PhantomVoice;
+let onVoice = null;
+const appVoice = pv && {
+  onSpokenEnd: null,
+  canListen: () => json(pv.info()).listen === true,
+  onSpeakError: null,
+  listen(on, lang = "") { onVoice = on; pv.listen(lang || ""); },
+  stop() { pv.stopListening(); },
+  canSpeak: () => true,
+  speak(text, lang = "") { pv.speak(text, lang || ""); },
+  stopSpeaking() { pv.stopSpeaking(); },
+};
+window.phantomVoice = (ev) => (ev.type === "spoken" ? appVoice?.onSpokenEnd?.()
+  : ev.type === "speak-error" ? appVoice?.onSpeakError?.(ev.text) : onVoice?.(ev));
+
+const chat = startChat({
+  kind: "app",
+  voice: appVoice || undefined,
+  navLabel: "Stations",
+  fine: "Answered by local AI at a PHANTOM station, or the cloud when it can't. Check anything important.",
+  async info() { lastInfo = json(app.info()); return lastInfo; },
+  async send({ q, image }) {
+    if (!image) return { id: app.ask(q) };
+    // A photo: the engine sends it to the nearest station's local AI (in Bluetooth-sized pieces), and races
+    // this phone's own data against it. Wait here for whichever answers first.
+    const id = app.askPhoto(q, await fitPhoto(image));
+    for (let i = 0; i < 400; i++) {
+      const s = json(app.state(id));
+      if (s.state === "answered") return s;
+      if (s.state === "failed") throw new Error("no path for the photo yet");
+      await sleep(700);
+    }
+    throw new Error("photo still waiting");
+  },
+  async wait(id, have = 0) {   // long poll, like the station's: up to 15 s; back at once with new words
+    for (let i = 0; i < 60; i++) {
+      const s = json(app.state(id));
+      if (s.state === "answered" || (s.partial && s.partial.length > have)) return s;
+      await sleep(250);
+    }
+    return { state: "waiting" };
+  },
+  page(_, el) {
+    const d = json(app.details());
+    const row = (ic, k, v) => `<div>${icon(ic)}<span><b>${esc(k)}</b> · ${esc(v)}</span></div>`;
+    el.innerHTML = `<h2>Stations</h2><p class="lead">This phone has no AI of its own. PHANTOM brings it: a station's local AI first, the cloud only when needed.</p>` +
+      `<div class="station"><span class="ic">${icon("radio")}</span><div><b>${esc(d.station || "Looking for a station…")}</b> ` +
+      `<span class="badge ${d.reachable ? "device" : "warn"}">${d.reachable ? "Connected" : "Searching"}</span>` +
+      `<div class="fp">${d.reachable ? `over ${esc(d.via)}${d.viaMs ? ` · ${d.viaMs} ms` : ""}${String(d.via).startsWith("Wi-Fi") ? " (fastest)" : " (Wi-Fi not in reach)"}` : "Questions wait on this phone until a path appears."}</div>` +
+      `<div class="offers"><span class="chip">${icon("chip")}Local AI</span><span class="chip">${icon("cloud")}Cloud fallback</span>` +
+      `<span class="chip">${icon("lock")}Signed answers</span></div></div></div>` +
+      (d.wifiPermissionMissing ? `<p class="turn-fail" style="margin:14px 2px">⚠ PHANTOM can't link to stations over Wi-Fi by itself yet. ` +
+        `Allow it: Settings → Apps → PHANTOM → Permissions → <b>Nearby devices</b> → Allow.</p>` : "") +
+      (d.wifiDiag ? `<details style="margin:10px 2px;color:var(--muted);font-size:12px"><summary>Wi-Fi details</summary>` +
+        `<p style="font-family:var(--mono);white-space:pre-wrap;overflow-wrap:anywhere">${esc(d.wifiDiag.replaceAll(" / ", "\n"))}</p></details>` : "") +
+      `<div class="how">` +
+      row("relay", "Bluetooth", `${d.bluetooth} · ${d.linked} PHANTOM device${d.linked === 1 ? "" : "s"} linked`) +
+      row("cloud", "Internet", d.internet) +
+      row("share", "Helped others", `${d.answeredForOthers} answered · ${d.carried} carried`) +
+      row("lock", "Your PHANTOM number", d.number) +
+      `</div>`;
+  },
+});
+window.phantomChanged = () => chat.refresh();   // the engine says something changed
+setInterval(() => chat.refresh(), 4000);
+</script>
+</body>
+</html>

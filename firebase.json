@@ -1,0 +1,11 @@
+{
+  "hosting": {
+    "public": "phantom_node/static",
+    "ignore": ["**/*.local.js", "**/.*", "index.html", "operator.js", "device.js", "phone.html", "**/*.md"],
+    "rewrites": [{ "source": "/", "destination": "/app.html" }],
+    "headers": [
+      { "source": "**/*.@(js|css|html|webmanifest)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+      { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+    ]
+  }
+}

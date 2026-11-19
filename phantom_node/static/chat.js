@@ -1,0 +1,848 @@
+// PHANTOM chat, after the familiar AI-chat layout. Shared by the station's phone page (answers come from
+// a PHANTOM station on the Wi-Fi) and the hosted web app (answers come from AI in this browser).
+import { esc, md } from "./md.js";
+
+export const icon = (id) => `<svg class="i"><use href="#i-${id}"/></svg>`;
+export { esc };
+
+const MARKUP = `
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 8h16M4 16h10"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="14" r="3.5"/></symbol>
+  <symbol id="i-radio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19 5a10 10 0 0 1 0 14M5 19A10 10 0 0 1 5 5"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H8a5 5 0 1 1 .9-9.9A6.5 6.5 0 0 1 21 12.5 4 4 0 0 1 17.5 19z"/></symbol>
+  <symbol id="i-relay" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="6" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M7 11l10-4M7 13l10 4"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4M12 2v13"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3.2.3 1.6 1.4 2.7 2.5 2.7z"/></symbol>
+  <symbol id="i-lang" viewBox="0 0 24 24"><path d="M4 5h9M8.5 3v2c0 3.5-2 6.5-4.5 8M6 9.5c1.5 2.5 4 4.7 6.5 5.5"/><path d="M13 21l4.5-10L22 21M14.8 17h6.4"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6z"/><path d="M14 2v6h6M9 13h7M9 17h7"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-nosignal" viewBox="0 0 24 24"><path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4 14 12M14 4l8 8"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4h-4"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></symbol>
+  <symbol id="i-speak" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 7h13l-4-4M17 17H4l4 4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></symbol>
+</svg>
+
+<div class="cam" id="cam" hidden role="dialog" aria-label="Take a photo">
+  <video id="cam-video" autoplay playsinline muted></video>
+  <div class="cam-bar">
+    <button type="button" class="cam-cancel" id="cam-cancel">Cancel</button>
+    <button type="button" class="cam-shoot" id="cam-shoot" aria-label="Take the photo"></button>
+    <span class="cam-gap"></span>
+  </div>
+</div>
+
+<div class="app" id="app">
+  <button class="scrim" id="scrim" aria-label="Close menu" tabindex="-1"></button>
+  <aside class="side" id="side" aria-label="Chats">
+    <div class="side-top">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">P</span><b>PHANTOM</b></div>
+      <button class="iconbtn" id="side-toggle" aria-label="Close sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
+    </div>
+    <nav class="nav">
+      <button class="row" id="new-chat"><svg class="i"><use href="#i-edit"/></svg><span class="t">New chat</span></button>
+      <button class="row" data-view="source" id="nav-source"><svg class="i"><use href="#i-radio"/></svg><span class="t">Stations</span><span class="dot" id="side-dot"></span></button>
+      <button class="row" data-view="speak"><svg class="i"><use href="#i-lang"/></svg><span class="t">Translator</span></button>
+      <button class="row" data-view="saved"><svg class="i"><use href="#i-star"/></svg><span class="t">Saved</span><span class="count" id="saved-count"></span></button>
+    </nav>
+    <div class="side-scroll">
+      <h3>Recents</h3>
+      <div class="recents" id="recents"></div>
+    </div>
+    <div class="me-row">
+      <span class="avatar" aria-hidden="true">G</span>
+      <div><b>Guest</b><small id="me-sub">No SIM · no data needed</small></div>
+    </div>
+  </aside>
+
+  <div class="main empty" id="main">
+    <header class="top">
+      <button class="iconbtn only-narrow" id="open-side" aria-label="Open sidebar"><svg class="i"><use href="#i-menu"/></svg></button>
+      <button class="iconbtn only-collapsed" id="expand-side" aria-label="Open sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
+      <div class="title"><span>PHANTOM</span><span class="badge muted" id="where">…</span></div>
+      <span class="spacer"></span>
+      <button class="iconbtn only-narrow" id="new-chat-top" aria-label="New chat"><svg class="i"><use href="#i-edit"/></svg></button>
+    </header>
+
+    <div class="scroll" id="scroll">
+      <div id="view-chat">
+        <div class="greet"><h1>Ask anything. <span class="grad-text">No signal needed.</span></h1></div>
+        <div class="col"><div class="thread" id="thread" aria-live="polite"></div></div>
+      </div>
+      <div id="view-page" hidden><div class="col page" id="page"></div></div>
+      <div class="dock" id="dock">
+        <div class="col">
+          <div class="pill">
+            <div id="photochip-wrap"></div>
+            <form id="ask">
+              <button type="button" class="iconbtn" id="attach" aria-label="Add a photo" title="Add a photo"><svg class="i"><use href="#i-plus"/></svg></button>
+              <textarea id="q" rows="1" placeholder="Ask anything" maxlength="2000" enterkeyhint="send" aria-label="Your question"></textarea>
+              <button type="button" class="iconbtn mic" id="mic" aria-label="Speak your question" title="Speak" hidden><svg class="i"><use href="#i-mic"/></svg></button>
+              <button class="send" id="send" aria-label="Send" disabled><svg class="i"><use href="#i-send"/></svg></button>
+            </form>
+            <div class="photo-menu" id="photo-menu" hidden role="menu">
+              <button type="button" role="menuitem" data-pick="camera"><svg class="i"><use href="#i-camera"/></svg>Take a photo</button>
+              <button type="button" role="menuitem" data-pick="file"><svg class="i"><use href="#i-image"/></svg>Upload a photo</button>
+              <button type="button" role="menuitem" data-pick="qr"><svg class="i"><use href="#i-qr"/></svg>Scan a QR code</button>
+              <button type="button" role="menuitem" data-pick="location"><svg class="i"><use href="#i-pin"/></svg>Add my location</button>
+              <hr>
+              <button type="button" role="menuitem" data-pick="summarize"><svg class="i"><use href="#i-list"/></svg>Summarize text</button>
+              <button type="button" role="menuitem" data-pick="write"><svg class="i"><use href="#i-edit"/></svg>Write a message</button>
+              <button type="button" role="menuitem" data-pick="simplify"><svg class="i"><use href="#i-doc"/></svg>Make text simpler</button>
+              <button type="button" role="menuitem" data-pick="proofread"><svg class="i"><use href="#i-check"/></svg>Fix my text</button>
+            </div>
+            <input type="file" id="photo-cam" accept="image/*" capture="environment" hidden>
+            <input type="file" id="photo-file" accept="image/*" hidden>
+          </div>
+          <p class="fine" id="fine"></p>
+        </div>
+        <div class="suggest" id="suggest"></div>
+      </div>
+    </div>
+  </div>
+</div>
+`;
+
+/** An answer as plain sentences for reading aloud: no Markdown marks, list numbers become pauses. */
+export const plain = (t) => String(t || "")
+  .replace(/[*`]/g, "").replace(/__/g, "").replace(/(^|\s)_(\S)/g, "$1$2").replace(/(\S)_(?=[\s.,;:!?]|$)/g, "$1")
+  .replace(/^\s*#+\s*/gm, "").replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "").replace(/\n+/g, ". ").replace(/\.\s*\./g, ".");
+
+/**
+ * The browser's own voice: speech recognition (on the device where Chrome can, otherwise the browser's
+ * service) and speech synthesis (the device's installed voices, which work offline).
+ */
+/** The language a text is written in, from its script; otherwise this device's language. */
+export function langOf(text) {
+  const t = String(text || "");
+  const has = (re) => (t.match(re) || []).length > 3;
+  if (has(/[぀-ヿ]/g)) return "ja-JP";
+  if (has(/[가-힯]/g)) return "ko-KR";
+  if (has(/[一-鿿]/g)) return "zh-CN";
+  if (has(/[؀-ۿ]/g)) return "ar";
+  if (has(/[ऀ-ॿ]/g)) return "hi-IN";
+  if (has(/[฀-๿]/g)) return "th-TH";
+  if (has(/[Ѐ-ӿ]/g)) return "ru-RU";
+  if (has(/[֐-׿]/g)) return "he-IL";
+  if (has(/[Ͱ-Ͽ]/g)) return "el-GR";
+  return navigator.language || "en-US";
+}
+
+/** Languages for "Speak for me": [tag, English name, own name]. */
+export const LANGS = [
+  ["zh-CN", "Chinese (Mandarin)", "中文"], ["ar", "Arabic", "العربية"], ["fr-FR", "French", "Français"],
+  ["es-ES", "Spanish", "Español"], ["hi-IN", "Hindi", "हिन्दी"], ["ja-JP", "Japanese", "日本語"],
+  ["ko-KR", "Korean", "한국어"], ["pt-BR", "Portuguese", "Português"], ["ru-RU", "Russian", "Русский"],
+  ["tr-TR", "Turkish", "Türkçe"], ["de-DE", "German", "Deutsch"], ["it-IT", "Italian", "Italiano"],
+  ["sw", "Swahili", "Kiswahili"], ["th-TH", "Thai", "ไทย"], ["vi-VN", "Vietnamese", "Tiếng Việt"],
+  ["en-GB", "English", "English"],
+];
+
+function webVoice() {
+  const SR = self.SpeechRecognition || self.webkitSpeechRecognition;
+  let rec = null;
+  const v = {
+    onSpokenEnd: null,
+    onSpeakError: null,
+    canListen: () => !!SR && self.isSecureContext,   // browsers only allow the mic on secure pages
+    listen(on, lang = "", local = "processLocally" in (SR?.prototype || {})) {
+      rec = new SR();
+      rec.lang = lang || navigator.language || "en-US";
+      rec.interimResults = true;
+      rec.continuous = false;
+      if (local) rec.processLocally = true;   // speech stays on this device where Chrome supports it
+      let finished = false;
+      rec.onresult = (e) => {
+        let text = "", final = false;
+        for (const r of e.results) { text += r[0].transcript; final = r.isFinal; }
+        on({ type: final ? "final" : "partial", text });
+      };
+      rec.onerror = (e) => {
+        if (local && /language-not-supported|service-not-allowed/.test(e.error)) { finished = true; v.listen(on, lang, false); return; }
+        finished = true;
+        on({ type: "error", text: e.error === "not-allowed" ? "Allow the microphone to talk to PHANTOM."
+          : e.error === "network" ? "This browser needs the internet to hear you. Type instead, or use your keyboard's mic."
+          : e.error === "no-speech" ? "Didn't catch that. Tap the mic and try again." : `Voice didn't work (${e.error}). Try again, or type.` });
+      };
+      rec.onend = () => { if (!finished) on({ type: "end" }); };
+      rec.start();
+    },
+    stop() { rec?.stop(); },
+    canSpeak: () => "speechSynthesis" in self,
+    speak(text, lang = "") {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang || langOf(text);
+      // Use an installed voice for that language; say so if this device has none.
+      const want = u.lang.slice(0, 2).toLowerCase();
+      const voices = speechSynthesis.getVoices();
+      const match = voices.find((x) => x.lang.toLowerCase() === u.lang.toLowerCase()) || voices.find((x) => x.lang.toLowerCase().startsWith(want));
+      if (match) u.voice = match;
+      else if (voices.length) v.onSpeakError?.(`This device has no ${new Intl.DisplayNames(["en"], { type: "language" }).of(want) || want} voice installed, so it may not be read correctly.`);
+      u.onend = u.onerror = () => v.onSpokenEnd?.();
+      speechSynthesis.speak(u);
+    },
+    stopSpeaking() { speechSynthesis.cancel(); },
+  };
+  return v;
+}
+
+/**
+ * Start the chat. `transport` decides where answers come from:
+ *   kind:      "station" (a PHANTOM station on this Wi-Fi) or "device" (AI in this browser)
+ *   navLabel:  sidebar label for the source page ("Stations", "This device")
+ *   info():    Promise<{ name }>, rejects when the source can't be reached
+ *   send({ client, q, image }): Promise<{ id }> (the answer comes later, via wait) or Promise<{ answer, route, model }>
+ *   wait(id):  Promise<{ state, answer, route, model }>, a long poll (station only)
+ *   page(info, el): fill the source page
+ *   fine:      the small line under the composer
+ *   photos:    false hides the photo button (the path can't carry photos yet); default true
+ * An answer may carry its own `label` (e.g. "Local AI · via LAMIN-01"), shown instead of the default.
+ */
+export function startChat(transport) {
+  document.body.insertAdjacentHTML("afterbegin", MARKUP);
+  const $ = (s) => document.querySelector(s);
+  $("#nav-source .t").textContent = transport.navLabel;
+  $("#fine").textContent = transport.fine;
+  const photos = transport.photos !== false;
+  if (!photos) $("#attach").hidden = true;
+
+  const SUGGEST = [
+    { t: "What does this sign say?", i: "camera", photo: true },
+    { t: "Translate something for me", i: "lang", view: "speak" },
+    { t: "Explain this ticket or form", i: "doc", photo: true },
+    { t: "First aid for a burn", i: "flame" },
+    { t: "Write a message to my family that I'm safe", i: "heart" },
+  ].filter((x) => photos || !x.photo);
+  $("#suggest").innerHTML = SUGGEST.map((x, n) => `<button data-n="${n}">${icon(x.i)}<span>${esc(x.t)}</span></button>`).join("");
+
+  const store = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
+  };
+  let client = store.get("phantom-client", null);
+  if (!client) { client = "p" + Math.random().toString(36).slice(2, 12); store.set("phantom-client", client); }
+
+  // Chats: [{id, title, created, items: [{q, thumb?, id?, answer?, route?, model?, at, answeredAt?, failed?, starred?}]}]
+  const CHATS_KEY = "phantom-chats";
+  let chats = store.get(CHATS_KEY, null);
+  if (!Array.isArray(chats)) {
+    chats = [];
+    const old = store.get("phantom-asks", []);   // the single-thread page stored its history here
+    if (Array.isArray(old) && old.length) {
+      chats.push({ id: "c" + Date.now().toString(36), title: String(old[0].q || "Earlier questions").slice(0, 40),
+                   created: old[0].at || Date.now(), items: old.slice(-30) });
+      store.set(CHATS_KEY, chats);
+      store.del("phantom-asks");
+    }
+  }
+  for (const c of chats) for (const a of c.items || []) if (!a.answer && !a.id) a.failed = true;   // interrupted: try again
+  let currentId = store.get("phantom-current", null);
+  if (!chats.some((c) => c.id === currentId)) currentId = null;   // opening the page starts a new chat
+  const current = () => chats.find((c) => c.id === currentId) || null;
+  let view = "chat";   // chat | source | speak | saved
+  function save() {
+    chats = chats.filter((c) => c.items?.length || c.id === currentId);
+    while (chats.length > 30) {   // keep at most 30 chats, never the one open now
+      const i = chats.findLastIndex((c) => c.id !== currentId);
+      if (i < 0) break;
+      chats.splice(i, 1);
+    }
+    for (const c of chats) c.items = (c.items || []).slice(-100);
+    store.set(CHATS_KEY, chats);
+    store.set("phantom-current", currentId);
+  }
+  function go(v) {
+    if (view === "speak" && v !== "speak") stopTranslator();   // leaving the Translator stops its mic and voice
+    view = v; closeSide(); shown = null; render(); $("#scroll").scrollTop = 0;
+  }
+  function newChat() { currentId = null; photo = null; renderPhoto(); save(); go("chat"); $("#q").focus({ preventScroll: true }); }
+
+  function source(a) {
+    if (a.label) {   // the transport knows best where this answer came from
+      const [cls, ic] = a.route === "on-device" ? ["device", "chip"] : a.route === "cache" ? ["shared", "share"]
+        : /via PHANTOM|phone/.test(a.label) && a.route === "cloud" ? ["cloud", "relay"] : ["cloud", "cloud"];
+      return `<span class="badge ${cls}">${icon(ic)}${esc(a.label)}</span>`;
+    }
+    if (a.route === "on-device") return `<span class="badge device">${icon("chip")}On-device AI · no internet</span>`;
+    if (a.route === "cache") return `<span class="badge shared">${icon("share")}Shared answer · asked before</span>`;
+    if (/ via /.test(a.model || "")) return `<span class="badge cloud">${icon("relay")}Cloud AI · via a nearby PHANTOM phone</span>`;
+    return `<span class="badge cloud">${icon("cloud")}Cloud AI</span>`;
+  }
+  const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const thumbOk = (t) => typeof t === "string" && /^data:image\/(jpeg|png);base64,/.test(t);
+
+  let info = null;   // { name } from transport.info(), or null while finding
+  let shown = null;   // what the thread shows now; null forces a redraw
+  function render() {
+    const items = current()?.items || [];
+    const chatView = view === "chat";
+    $("#view-chat").hidden = !chatView;
+    $("#view-page").hidden = chatView;
+    $("#dock").hidden = !chatView;
+    $("#main").classList.toggle("empty", chatView && items.length === 0);
+    $("#fine").hidden = items.length === 0;
+    for (const b of document.querySelectorAll(".nav .row[data-view]")) b.classList.toggle("on", b.dataset.view === view);
+    if (chatView) {
+      const html = items.map((a, n) => {
+        if (a.interp) {   // a line of a live interpreted conversation
+          const them = a.interp.who === "them", say = speakingN === n;
+          const bubble = `<div class="me${them ? " them" : ""}"><span class="who">${them ? `They said · ${esc(ownName(a.interp.from))}` : "You said"}</span>${esc(a.q)}</div>`;
+          if (a.failed) return bubble + `<div class="ans fail">${icon("retry")}Couldn't translate that. Say it again.</div>`;
+          if (!a.answer) return bubble + `<div class="ans wait"><span class="dots"><i></i><i></i><i></i></span>Translating…</div>`;
+          return bubble + `<div class="ans interp" id="a${n}"><div class="src"><span class="badge ${them ? "cloud" : "device"}">${icon("speak")}` +
+            `${them ? "For you" : "Said aloud"} · ${esc(ownName(a.interp.to))}</span>${a.label ? `<span>${esc(a.label)}</span>` : ""}</div>` +
+            `<div class="interp-out" lang="${esc(a.interp.to)}">${esc(a.answer)}</div><div class="acts">` +
+            `<button data-act="speak" data-n="${n}" class="${say ? "on-speak" : ""}" aria-label="${say ? "Stop" : "Say it again"}" title="${say ? "Stop" : "Say it again"}">${icon(say ? "stop" : "speak")}</button></div></div>`;
+        }
+        let reply;
+        if (a.answer) reply = `<div class="ans" id="a${n}"><div class="src">${source(a)}<span>${time(a.answeredAt || a.at)}</span></div>` +
+          `<div class="prose">${md(a.answer)}</div><div class="acts">` +
+          `<button data-act="copy" data-n="${n}" aria-label="Copy" title="Copy">${icon("copy")}</button>` +
+          (voice.canSpeak() ? `<button data-act="speak" data-n="${n}" class="${speakingN === n ? "on-speak" : ""}" aria-label="${speakingN === n ? "Stop reading" : "Read aloud"}" title="${speakingN === n ? "Stop" : "Read aloud"}">${icon(speakingN === n ? "stop" : "speak")}</button>` : "") +
+          `<button data-act="star" data-n="${n}" class="${a.starred ? "on" : ""}" aria-pressed="${a.starred ? "true" : "false"}" aria-label="Save" title="${a.starred ? "Saved" : "Save"}">${icon("star")}</button></div></div>`;
+        else if (a.failed) reply = `<div class="ans fail">${icon("retry")}${esc(transport.kind === "device"
+          ? "No AI could answer yet. Trying again…" : "Can't reach the station. Retrying…")}</div>`;
+        else if (a.partial) reply = `<div class="ans streaming"><div class="src"><span class="badge muted">Writing…</span></div>` +
+          `<div class="prose">${md(a.partial)}<span class="caret"></span></div></div>`;   // the answer, as it is written
+        else reply = `<div class="ans wait"><span class="dots"><i></i><i></i><i></i></span>Thinking… keep this page open.</div>`;
+        const pic = thumbOk(a.thumb) ? `<img class="thumb" src="${a.thumb}" alt="Your photo">` : "";
+        const label = a.toolLabel ? `<span class="who">${esc(a.toolLabel)}</span>` : "";
+        return `<div class="me">${pic}${label}${esc(a.q)}</div>${reply}`;
+      }).join("");
+      if (html !== shown) {
+        const sc = $("#scroll");
+        const atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 80;
+        $("#thread").innerHTML = shown = html;
+        if (atBottom || items.at(-1)?.fresh) {
+          sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
+          if (items.at(-1)) delete items.at(-1).fresh;
+        }
+      }
+    } else if (view === "speak") {
+      renderTranslator();
+    } else if (view === "source") {
+      transport.page(info, $("#page"));
+    } else {
+      const saved = [];
+      for (const c of chats) for (const [n, a] of (c.items || []).entries()) if (a.starred && a.answer) saved.push({ c: c.id, n, a });
+      $("#page").innerHTML = `<h2>Saved</h2><p class="lead">Answers you saved stay on this device, even offline.</p>` +
+        (saved.length ? `<div class="list">${saved.reverse().map((s) =>
+          `<button class="row" data-saved="${s.c}:${s.n}">${icon("star")}<span class="t">${esc(s.a.q)}<span class="sub">${esc(s.a.answer)}</span></span></button>`).join("")}</div>`
+          : `<p class="side-empty" style="padding:0">Tap ☆ under an answer to keep it here.</p>`);
+    }
+    renderSide();
+  }
+
+  function renderSide() {
+    $("#recents").innerHTML = chats.filter((c) => c.items?.length).map((c) =>
+      `<button class="row${c.id === currentId && view === "chat" ? " on" : ""}" data-chat="${c.id}"><span class="t">${esc(c.title || "New chat")}</span></button>`).join("") ||
+      `<div class="side-empty">Your chats will show here.</div>`;
+    let n = 0; for (const c of chats) for (const a of c.items || []) if (a.starred && a.answer) n++;
+    $("#saved-count").textContent = n || "";
+    $("#side-dot").className = "dot" + (info ? " live" : "");
+    $("#where").className = "badge " + (info ? "device" : "muted");
+    $("#where").textContent = info ? info.name : transport.kind === "device" ? "Starting…" : "Finding station…";
+    $("#me-sub").textContent = transport.kind === "app" ? "PHANTOM app · no SIM needed" : info ? (transport.kind === "device" ? "AI in this browser · works offline" : `On ${info.name} · no SIM needed`)
+                                    : "No SIM · no data needed";
+  }
+
+  // sidebar: a drawer on phones, a panel you can hide on wide screens
+  const narrow = () => matchMedia("(max-width: 820px)").matches;
+  function openSide() { if (narrow()) $("#app").classList.add("open"); else $("#app").classList.remove("collapsed"); }
+  function closeSide() { $("#app").classList.remove("open"); }
+  $("#open-side").addEventListener("click", openSide);
+  $("#expand-side").addEventListener("click", openSide);
+  $("#side-toggle").addEventListener("click", () => { if (narrow()) closeSide(); else $("#app").classList.add("collapsed"); });
+  $("#scrim").addEventListener("click", closeSide);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") closeSide(); });
+  $("#new-chat").addEventListener("click", newChat);
+  $("#new-chat-top").addEventListener("click", newChat);
+  for (const b of document.querySelectorAll(".nav .row[data-view]")) b.addEventListener("click", () => go(b.dataset.view));
+  $("#recents").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-chat]");
+    if (!b) return;
+    currentId = b.dataset.chat; save(); go("chat");
+    $("#scroll").scrollTop = $("#scroll").scrollHeight;
+  });
+  $("#page").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-saved]");
+    if (!b) return;
+    const [cid, n] = b.dataset.saved.split(":");
+    currentId = cid; save(); go("chat");
+    requestAnimationFrame(() => document.getElementById("a" + n)?.scrollIntoView({ block: "center" }));
+  });
+  $("#thread").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const a = current()?.items[+b.dataset.n];
+    if (!a?.answer) return;
+    if (b.dataset.act === "copy") {
+      try { await navigator.clipboard.writeText(a.answer); }
+      catch {   // clipboard blocked: select the text so the user can copy it by hand
+        const r = document.createRange();
+        r.selectNodeContents(b.closest(".ans").querySelector(".prose"));
+        getSelection().removeAllRanges(); getSelection().addRange(r);
+        return;
+      }
+      b.innerHTML = icon("check");
+      setTimeout(() => { shown = null; render(); }, 1200);
+    } else if (b.dataset.act === "speak") {
+      const n = +b.dataset.n;
+      if (speakingN === n) { voice.stopSpeaking(); speakingN = null; }
+      else { voice.speak(plain(a.answer), a.interp?.to || langOf(a.answer)); speakingN = n; }
+      shown = null; render();
+    } else {
+      a.starred = !a.starred; save(); render();
+    }
+  });
+
+  // --- photos: shrink first, so a photo question stays small on slow links ---
+  const PHOTO_Q = "What is in this photo, and what should I know or do?";
+  let photo = null;   // {send: base64 JPEG, thumb: small data URL for the chat}
+  function shrink(img, maxSide, quality) {
+    const s = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return new Promise((res) => c.toBlob(res, "image/jpeg", quality));
+  }
+  const blobB64 = (b) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(",", 2)[1]);
+    r.onerror = rej; r.readAsDataURL(b);
+  });
+  // + opens a small menu: take a photo, or upload one.
+  //   Take a photo: a phone (browser or the app) opens its own camera. A laptop opens a live camera view
+  //   here, because desktop browsers ignore the "use the camera" hint and would only show files.
+  //   Upload a photo: the gallery or files.
+  const menu = $("#photo-menu");
+  const touch = matchMedia("(pointer: coarse)").matches;
+  const closeMenu = () => { menu.hidden = true; };
+  $("#attach").addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+  addEventListener("click", (e) => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); closeCamera(); } });
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-pick]");
+    if (!b) return;
+    closeMenu();
+    const pick = b.dataset.pick;
+    if (pick === "file") $("#photo-file").click();
+    else if (pick === "camera") takePhoto();
+    else if (pick === "qr") { scanning = true; takePhoto(); }
+    else if (pick === "location") addLocation();
+    else setTool(pick);
+  });
+
+  // --- tools: Chrome's built-in AI (Translator, Summarizer) and Gemini Nano, all offline ----------------
+  // A tool is asked for with a marker the station (or this browser) understands: "[[summarize]] text".
+  const TOOLS = {
+    summarize: { label: "Summarize", hint: "Paste the text to summarize…" },
+    write: { label: "Write a message", hint: "Say what the message should say…" },
+    simplify: { label: "Make simpler", hint: "Paste the text to make simpler…" },
+    proofread: { label: "Fix my text", hint: "Paste or type the text to fix…" },
+  };
+  let tool = null;
+  function setTool(t) { tool = TOOLS[t] ? t : null; renderTool(); $("#q").focus({ preventScroll: true }); }
+  function renderTool() {
+    let chip = $("#toolchip");
+    if (!chip) { chip = document.createElement("div"); chip.id = "toolchip"; $("#photochip-wrap").after(chip); }
+    chip.innerHTML = tool ? `<span class="photochip toolchip">${esc(TOOLS[tool].label)}<button type="button" id="untool" aria-label="Cancel">${icon("x")}</button></span>` : "";
+    $("#untool")?.addEventListener("click", () => setTool(null));
+    $("#q").placeholder = tool ? TOOLS[tool].hint : "Ask anything";
+  }
+
+  // QR codes: read from a photo with a small offline reader bundled with PHANTOM (no internet, no Google).
+  let scanning = false;
+  async function readQR(file) {
+    if (!self.jsQR) await new Promise((ok, no) => {
+      const s = document.createElement("script");
+      s.src = new URL("./vendor/jsQR.js", import.meta.url).href; s.onload = ok; s.onerror = no;
+      document.head.appendChild(s);
+    });
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const sc = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+    const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    return self.jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height)?.data || null;
+  }
+  async function scanQR(file) {
+    try {
+      const text = await readQR(file);
+      if (!text) { voiceNote("No QR code found in that photo. Hold it closer and try again."); return; }
+      q.value = `QR code says: ${text}\nWhat is this, and what should I do with it?`; grow(); q.focus({ preventScroll: true });
+    } catch { voiceNote("Couldn't read that photo."); }
+  }
+
+  // Location: GPS works with no internet. The coordinates go into the message, e.g. for family or rescuers.
+  function addLocation() {
+    if (!navigator.geolocation) { voiceNote("This device can't share its location."); return; }
+    voiceNote("Finding your location…");
+    navigator.geolocation.getCurrentPosition((p) => {
+      const { latitude: la, longitude: lo, accuracy } = p.coords;
+      const line = `📍 My location: ${la.toFixed(5)}, ${lo.toFixed(5)} (±${Math.round(accuracy)} m) https://maps.google.com/?q=${la.toFixed(5)},${lo.toFixed(5)}`;
+      q.value = q.value.trim() ? `${q.value.trim()}\n${line}` : line; grow(); voiceNote("");
+    }, (e) => voiceNote(e.code === 1 ? "Allow location for PHANTOM to add where you are." : "Couldn't get a GPS fix. Try near a window."),
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+  }
+  function takePhoto() {
+    if (touch || !navigator.mediaDevices?.getUserMedia) $("#photo-cam").click();
+    else openCamera();
+  }
+
+  let stream = null;
+  async function openCamera() {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false });
+    } catch { $("#photo-cam").click(); return; }   // no camera, or not allowed: fall back to the picker
+    $("#cam-video").srcObject = stream;
+    $("#cam").hidden = false;
+  }
+  function closeCamera() {
+    stream?.getTracks().forEach((t) => t.stop()); stream = null;
+    $("#cam-video").srcObject = null;
+    $("#cam").hidden = true;
+  }
+  $("#cam-cancel").addEventListener("click", closeCamera);
+  $("#cam-shoot").addEventListener("click", () => {
+    const v = $("#cam-video");
+    if (!v.videoWidth) return;
+    const c = document.createElement("canvas");
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext("2d").drawImage(v, 0, 0);
+    closeCamera();
+    c.toBlob((b) => b && usePhoto(b), "image/jpeg", 0.9);
+  });
+
+  for (const id of ["#photo-cam", "#photo-file"]) $(id).addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (f) usePhoto(f);
+  });
+  async function usePhoto(f) {
+    if (scanning) { scanning = false; return scanQR(f); }   // "Scan a QR code": read it, don't attach it
+    try {
+      const url = URL.createObjectURL(f);
+      const img = await new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => res(im); im.onerror = rej; im.src = url;
+      });
+      const [full, small] = await Promise.all([shrink(img, 1024, 0.8), shrink(img, 320, 0.6)]);
+      URL.revokeObjectURL(url);
+      photo = { send: await blobB64(full), thumb: `data:image/jpeg;base64,${await blobB64(small)}` };
+    } catch { photo = null; }
+    renderPhoto(); grow(); $("#q").focus({ preventScroll: true });
+  }
+  function renderPhoto() {
+    $("#photochip-wrap").innerHTML = photo && thumbOk(photo.thumb)
+      ? `<span class="photochip"><img src="${photo.thumb}" alt="">Photo added<button type="button" id="unphoto" aria-label="Remove photo">${icon("x")}</button></span>` : "";
+    $("#unphoto")?.addEventListener("click", () => { photo = null; renderPhoto(); grow(); });
+  }
+
+  // --- voice: speak a question, hear an answer ------------------------------------------------------
+  // Speech becomes text on the device that hears it, so only text travels. The transport may bring its own
+  // voice (the Android app uses the phone's speech recognition and voice); otherwise the browser's is used.
+  const voice = transport.voice || webVoice();
+  let speakingN = null;      // which answer is being read aloud
+  let listening = false;
+  const mic = $("#mic");
+  mic.hidden = !voice.canListen();
+  function setListening(on) {
+    listening = on;
+    mic.classList.toggle("on", on);
+    mic.setAttribute("aria-label", on ? "Stop listening" : "Speak your question");
+    q.placeholder = on ? "Listening… speak now" : "Ask anything";
+  }
+  let before = "";   // what was typed before speaking started
+  mic.addEventListener("click", () => {
+    if (listening) { voice.stop(); return; }
+    voiceNote("");
+    before = q.value.trim() ? q.value.trim() + " " : "";
+    setListening(true);
+    voice.listen((ev) => {
+      if (ev.type === "partial" || ev.type === "final") { q.value = before + ev.text; grow(); }
+      if (ev.type === "error") voiceNote(ev.text);
+      if (ev.type === "end" || ev.type === "error") setListening(false);
+      if (ev.type === "final" && ev.text) q.focus({ preventScroll: true });
+    });
+  });
+  function voiceNote(text) {
+    const el = $("#fine");
+    if (text) { el.hidden = false; el.textContent = text; el.classList.add("note-voice"); }
+    else { el.textContent = transport.fine; el.classList.remove("note-voice"); render(); }
+  }
+  let spokenWaiter = null;   // resolves when the current speech ends (conversation mode waits for it)
+  voice.onSpokenEnd = () => { speakingN = null; shown = null; render(); const w = spokenWaiter; spokenWaiter = null; w?.(); };
+  const speakAndWait = (text, lang) => new Promise((done) => {
+    spokenWaiter = done;
+    voice.speak(text, lang);
+    setTimeout(() => { if (spokenWaiter === done) { spokenWaiter = null; done(); } }, 25_000);   // never hang the conversation
+  });
+  voice.onSpeakError = (text) => voiceNote(text);
+
+  // --- Translator: speak or type in one language, PHANTOM says it in the other, out loud -------------
+  // The translating is done by the same AI as the chat (a station's local AI first, the cloud as the
+  // fallback), so it works with no SIM and no data. Hands-free: after PHANTOM speaks, it listens for the
+  // other person's reply, says that in your language, and so on, until you tap Stop or leave the page.
+  const MY = navigator.language || "en-GB";
+  const langName = (tag) => LANGS.find(([t]) => t === tag)?.[1]
+    || (() => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(tag.slice(0, 2)); } catch { return tag; } })();
+  const ownName = (tag) => LANGS.find(([t]) => t === tag)?.[2] || langName(tag);
+  const interp = store.get("phantom-interp", null) || {};
+  interp.mine ||= LANGS.find(([t]) => t.slice(0, 2) === MY.slice(0, 2).toLowerCase())?.[0] || "en-GB";
+  interp.theirs ||= "zh-CN";
+  interp.turns ||= [];
+  if (interp.handsFree === undefined) interp.handsFree = true;
+  const saveInterp = () => { interp.turns = interp.turns.slice(-30); store.set("phantom-interp", interp); };
+  let trListening = null;   // "me" | "them" while the mic is open
+  let trRun = 0;            // bumps on Stop, so a running hands-free loop ends at once
+
+  async function ask1(question) {   // one question, one answer, outside the chats
+    const r = await transport.send({ client, q: question, image: null });
+    if (r.answer) return r;
+    for (let i = 0; i < 12; i++) { const s = await transport.wait(r.id); if (s.state === "answered") return s; }
+    throw new Error("no answer yet");
+  }
+  const translatePrompt = (text, from, to) => `Translate the text below from ${langName(from)} into ${langName(to)}` +
+    `${to.startsWith("zh") ? " (Simplified Chinese characters)" : ""}. Reply with only the translation: no notes, no quotes, ` +
+    `no explanations.\n\nText: ${text}`;
+  const unquote = (t) => plain(t).replace(/^["“”'「」]+|["“”'「」]+$/g, "").trim();
+  const sideLang = (who) => (who === "me" ? interp.mine : interp.theirs);
+  const other = (who) => (who === "me" ? "them" : "me");
+  function trStatus(text) { const el = $("#tr-status"); if (el) el.textContent = text || ""; }
+
+  async function translateTurn(who, text, run) {
+    const from = sideLang(who), to = sideLang(other(who));
+    const turn = { who, orig: text, out: null, to, at: Date.now() };
+    interp.turns.push(turn); saveInterp(); renderTranslator();
+    trStatus(`Translating into ${ownName(to)}…`);
+    // Chrome's own Translator model when the station has it (well under a second), Gemini Nano otherwise.
+    try { turn.out = unquote((await ask1(`[[translate ${from}>${to}]] ${text}`)).answer); } catch { turn.failed = true; }
+    saveInterp(); renderTranslator();
+    if (run !== trRun) return;
+    if (!turn.out) { trStatus("Couldn't translate that. Say it again, or type it."); return; }
+    trStatus(`Speaking ${ownName(to)}…`);
+    await speakAndWait(turn.out, to);
+    trNext = other(who);   // the other person answers next
+    if (run !== trRun) { renderTranslator(); return; }
+    if (interp.handsFree && voice.canListen() && view === "speak") listenSide(other(who), run);
+    else trStatus("");
+  }
+
+  function listenSide(who, run = ++trRun) {
+    if (!voice.canListen()) { trStatus("This device can't listen here. Type instead."); return; }
+    trListening = who; trNext = who; renderTranslator();
+    trStatus(who === "me" ? `Listening to you · ${ownName(interp.mine)}…` : `Listening to them · ${ownName(interp.theirs)}…`);
+    let said = "", misses = 0, finished = false, errored = false;
+    const start = () => {
+      errored = false;
+      voice.listen((ev) => {
+        if (run !== trRun || finished) return;
+        if (ev.type === "partial" || ev.type === "final") { said = ev.text; trStatus(`“${said}”`); }
+        if (ev.type === "final" && said.trim()) {
+          finished = true; trListening = null; renderTranslator(); translateTurn(who, said.trim(), run); return;
+        }
+        const failed = ev.type === "error" || (ev.type === "end" && !errored && !said.trim());
+        if (ev.type === "error") errored = true;
+        if (!failed) return;
+        if (++misses <= 1 && interp.handsFree) { setTimeout(() => { if (run === trRun && !finished) start(); }, 600); return; }
+        finished = true; trListening = null; renderTranslator();
+        trStatus(ev.type === "error" && ev.text ? ev.text : "Tap a mic to talk.");
+      }, sideLang(who));
+    };
+    start();
+  }
+
+  function stopTranslator() {
+    trRun++; trListening = null;
+    voice.stop(); voice.stopSpeaking();
+    trStatus(""); renderTranslator();
+  }
+
+  // Voice first: one big button starts the conversation; PHANTOM then takes turns by itself
+  // (you → them → you …) until it is tapped again. Typing is tucked away for when speaking isn't possible.
+  let trNext = "me";        // who speaks when the big button is tapped
+  let trTyping = false;     // the "type instead" box is open
+
+  function trToggle() {
+    if (trListening || trBusy()) { stopTranslator(); return; }
+    if (!voice.canListen()) { trTyping = true; renderTranslator(); trStatus("Voice isn't available on this page. Use the PHANTOM app, or your keyboard's mic in the box below."); return; }
+    voice.stopSpeaking(); listenSide(trNext);
+  }
+  const trBusy = () => interp.turns.some((t) => !t.out && !t.failed);
+
+  function renderTranslator() {
+    if (view !== "speak") return;
+    const page = $("#page");
+    if (!page.querySelector("#tr-ui")) {
+      const opts = LANGS.map(([t, n, o]) => `<option value="${t}">${esc(n)}${o !== n ? ` · ${esc(o)}` : ""}</option>`).join("");
+      page.innerHTML = `<div id="tr-ui" class="tr">` +
+        `<div class="tr-langs"><label><small>You</small><select id="tr-mine">${opts}</select></label>` +
+        `<button type="button" class="iconbtn tr-swap" id="tr-swap" aria-label="Swap languages" title="Swap">${icon("swap")}</button>` +
+        `<label><small>Them</small><select id="tr-theirs">${opts}</select></label></div>` +
+        `<div class="tr-stage">` +
+        `<button type="button" class="tr-mic" id="tr-mic" aria-label="Start talking">${icon("mic")}</button>` +
+        `<p class="tr-who" id="tr-who"></p><p class="tr-status" id="tr-status"></p>` +
+        `<div class="tr-first" id="tr-first"><span>First to speak:</span>` +
+        `<button type="button" data-first="me"></button><button type="button" data-first="them"></button></div>` +
+        `</div>` +
+        `<div class="turns" id="tr-turns"></div>` +
+        `<div class="tr-foot"><label class="switch tr-hands"><input type="checkbox" id="tr-hands"> Keep taking turns</label>` +
+        `<button type="button" class="tr-link" id="tr-typing">Type instead</button>` +
+        `<button type="button" class="tr-link" id="tr-clear">Clear</button></div>` +
+        `<form class="speak-type" id="tr-type" hidden><input id="tr-text" autocomplete="off"><button class="btn primary">Translate</button></form>` +
+        `</div>`;
+      const mine = page.querySelector("#tr-mine"), theirs = page.querySelector("#tr-theirs"), hands = page.querySelector("#tr-hands");
+      mine.value = interp.mine; theirs.value = interp.theirs; hands.checked = interp.handsFree;
+      mine.onchange = () => { interp.mine = mine.value; saveInterp(); stopTranslator(); };
+      theirs.onchange = () => { interp.theirs = theirs.value; saveInterp(); stopTranslator(); };
+      hands.onchange = () => { interp.handsFree = hands.checked; saveInterp(); };
+      page.querySelector("#tr-swap").onclick = () => {
+        [interp.mine, interp.theirs] = [interp.theirs, interp.mine];
+        mine.value = interp.mine; theirs.value = interp.theirs; saveInterp(); stopTranslator();
+      };
+      page.querySelector("#tr-mic").onclick = trToggle;
+      page.querySelector("#tr-first").onclick = (e) => {
+        const b = e.target.closest("button[data-first]");
+        if (!b) return;
+        trNext = b.dataset.first;
+        if (trListening) { voice.stop(); listenSide(trNext); } else renderTranslator();
+      };
+      page.querySelector("#tr-typing").onclick = () => { trTyping = !trTyping; renderTranslator(); if (trTyping) page.querySelector("#tr-text").focus(); };
+      page.querySelector("#tr-type").onsubmit = (e) => {
+        e.preventDefault();
+        const box = page.querySelector("#tr-text"), t = box.value.trim();
+        if (!t) return;
+        box.value = ""; voice.stop(); translateTurn("me", t, ++trRun);
+      };
+      page.querySelector("#tr-turns").onclick = (e) => {
+        const b = e.target.closest("button[data-say]");
+        if (b) { const t = interp.turns[+b.dataset.say]; if (t?.out) { voice.stop(); voice.speak(t.out, t.to); } }
+      };
+      page.querySelector("#tr-clear").onclick = () => { stopTranslator(); interp.turns = []; saveInterp(); renderTranslator(); };
+    }
+    const live = !!trListening || trBusy();
+    const mic = page.querySelector("#tr-mic");
+    mic.classList.toggle("on", !!trListening);
+    mic.classList.toggle("busy", !trListening && trBusy());
+    mic.innerHTML = icon(live ? "stop" : "mic");
+    mic.setAttribute("aria-label", live ? "Stop" : "Start talking");
+    const who = trListening || trNext;
+    page.querySelector("#tr-who").innerHTML = trListening
+      ? `${who === "me" ? "You" : "They"} · <b>${esc(ownName(sideLang(who)))}</b>`
+      : trBusy() ? "Translating…" : `Tap and speak <b>${esc(ownName(sideLang(trNext)))}</b>`;
+    const first = page.querySelector("#tr-first");
+    first.hidden = live;
+    first.querySelectorAll("button[data-first]").forEach((b) => {
+      b.classList.toggle("on", b.dataset.first === trNext);
+      b.textContent = b.dataset.first === "me" ? `You (${ownName(interp.mine)})` : `Them (${ownName(interp.theirs)})`;
+    });
+    page.querySelector("#tr-type").hidden = !trTyping;
+    page.querySelector("#tr-typing").textContent = trTyping ? "Hide typing" : "Type instead";
+    page.querySelector("#tr-text").placeholder = `Type in ${langName(interp.mine)}…`;
+    page.querySelector("#tr-turns").innerHTML = interp.turns.map((t, i) => `<div class="turn ${t.who}">` +
+      `<div class="turn-who">${t.who === "me" ? "You said" : "They said"}</div>` +
+      `<div class="turn-orig">${esc(t.orig)}</div>` +
+      (t.out ? `<div class="turn-out" lang="${esc(t.to)}">${esc(t.out)}</div>` +
+               `<button type="button" class="turn-say" data-say="${i}">${icon("speak")}Say it again</button>`
+        : t.failed ? `<div class="turn-fail">Couldn't translate that. Say it again.</div>`
+        : `<div class="ans wait"><span class="dots"><i></i><i></i><i></i></span>Translating…</div>`) + `</div>`).reverse().join("");
+  }
+
+  // --- asking -------------------------------------------------------------------------------------
+  const photoSends = new Map();   // item -> full photo base64, memory only: the full photo never touches localStorage
+  const busy = new Set();         // items being sent or answered right now
+  const nextTry = new Map();      // item -> {n, at}: retries back off, so a dead path isn't hammered
+
+  async function deliver(item) {
+    if (busy.has(item)) return;
+    busy.add(item);
+    try {
+      const r = await transport.send({ client, q: item.tool ? `[[${item.tool}]] ${item.q}` : item.q, image: photoSends.get(item) || null,
+        onText: (t) => { item.partial = t; render(); } });   // AI in this browser streams straight in
+      if (r.answer) { Object.assign(item, { answer: r.answer, route: r.route, model: r.model, label: r.label, answeredAt: Date.now() }); }
+      else item.id = r.id;
+      item.failed = false; photoSends.delete(item); nextTry.delete(item);
+    } catch {
+      item.failed = true;
+      const n = (nextTry.get(item)?.n || 0) + 1;
+      nextTry.set(item, { n, at: Date.now() + Math.min(60, 3 * 2 ** (n - 1)) * 1000 });
+    } finally { busy.delete(item); }
+    save(); render();
+  }
+
+  async function ask(text) {
+    const q = text.trim() || (photo ? PHOTO_Q : "");
+    if (!q) return;
+    let chat = current();
+    if (!chat) {
+      currentId = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      chat = { id: currentId, title: q.slice(0, 40), created: Date.now(), items: [] };
+      chats.unshift(chat);
+    }
+    view = "chat";
+    const item = { q, at: Date.now(), fresh: true };
+    if (tool && !photo) { item.tool = tool; item.toolLabel = TOOLS[tool].label; setTool(null); }
+    if (photo) { item.thumb = photo.thumb; photoSends.set(item, photo.send); }
+    chat.items.push(item); save(); render();
+    photo = null; renderPhoto(); grow();
+    await deliver(item);
+  }
+
+  async function poll() {
+    for (const c of chats) for (const a of (c.items || []).filter((x) => x.id && !x.answer)) {
+      try {
+        const r = await transport.wait(a.id, (a.partial || "").length);
+        if (r.state !== "answered" && r.partial && r.partial !== a.partial) { a.partial = r.partial; render(); }
+        if (r.state === "answered") { Object.assign(a, { answer: r.answer, route: r.route, model: r.model, label: r.label, answeredAt: Date.now() }); save(); render(); }
+      } catch {}
+    }
+    for (const c of chats) for (const a of (c.items || []).filter((x) => x.failed && !x.id && !x.answer))
+      if (Date.now() >= (nextTry.get(a)?.at || 0)) deliver(a);
+    setTimeout(poll, 1500);
+  }
+
+  async function connect() {
+    try { info = await transport.info(); } catch { info = null; }
+    if (view === "source") render(); else renderSide();
+    setTimeout(connect, 10000);
+  }
+
+  const q = $("#q");
+  const grow = () => { q.style.height = "42px"; q.style.height = Math.min(q.scrollHeight, 200) + "px";
+    $("#send").disabled = !q.value.trim() && !photo; };
+  q.addEventListener("input", grow);
+  $("#ask").addEventListener("submit", (e) => { e.preventDefault(); const v = q.value; q.value = ""; grow(); ask(v); });
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !narrow()) { e.preventDefault(); $("#ask").requestSubmit(); } });
+  $("#suggest").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-n]");
+    if (!b) return;
+    const s = SUGGEST[+b.dataset.n];
+    if (s.view) { go(s.view); return; }
+    if (s.photo) { q.value = s.t; grow(); takePhoto(); }
+    else ask(s.t);
+  });
+  save(); render(); connect(); poll();
+  return { refresh() { if (view === "source") render(); } };
+}

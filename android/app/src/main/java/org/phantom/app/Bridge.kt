@@ -1,0 +1,82 @@
+package org.phantom.app
+
+import android.webkit.JavascriptInterface
+import org.json.JSONObject
+
+/**
+ * What the chat screen (the shared PHANTOM chat, in a WebView) may ask the engine. Only our own bundled
+ * page is ever loaded, so only it can call these.
+ */
+class Bridge(private val node: Node) {
+
+    private fun station() = node.gatewayName?.substringBefore(" ·")
+
+    /** Where answers come from right now, for the header. */
+    @JavascriptInterface
+    fun info(): String = JSONObject()
+        .put("name", if (node.reachable) station() ?: "PHANTOM" else if (node.ai.online()) "This phone's data" else "No path yet")
+        .put("reachable", node.reachable)
+        .toString()
+
+    /** Ask the AI. Returns the question's id; the answer is read with state(id). */
+    @JavascriptInterface
+    fun ask(question: String): String = node.ask(question.take(2000))
+
+    /** Ask about a photo (base64 JPEG, already shrunk to fit Bluetooth). Returns an id for state(id). */
+    @JavascriptInterface
+    fun askPhoto(question: String, jpegB64: String): String = node.askPhoto(question.take(2000), jpegB64)
+
+    /** One question's progress, in the chat's words. */
+    @JavascriptInterface
+    fun state(id: String): String {
+        node.photos[id]?.let { p ->
+            if (p.state != "answered") return JSONObject().put("state", p.state).toString()
+            val (route, label) = when (p.route) {
+                "own-cloud" -> "cloud" to "Cloud AI · this phone's data"
+                "on-device" -> "on-device" to "Local AI · via ${station() ?: "a PHANTOM station"}"
+                "cache" -> "cache" to "Shared answer · asked before"
+                else -> "cloud" to "Cloud AI · via ${station() ?: "a PHANTOM station"}"
+            }
+            return JSONObject().put("state", "answered").put("answer", p.answer).put("route", route).put("label", label).toString()
+        }
+        val a = node.outbox.snapshot().firstOrNull { it.id == id } ?: return JSONObject().put("state", "unknown").toString()
+        if (a.state.startsWith("refused")) return JSONObject().put("state", "answered").put("route", "cache")
+            .put("label", "Not answered").put("answer", "This question was refused: ${a.state.removePrefix("refused").trim(':', ' ')}").toString()
+        if (a.state != "answered" || a.answer == null) return JSONObject().put("state", if (a.state == "outbox") "waiting" else "sent")
+            .apply { node.partials[a.id]?.let { put("partial", it) } }.toString()
+        val at = station() ?: "a PHANTOM station"
+        val r = a.route ?: ""
+        val (route, label) = when {
+            r == "on-device" -> "on-device" to "Local AI · via $at"
+            r == "cloud" -> "cloud" to "Cloud AI · via $at"
+            r == "own-cloud" -> "cloud" to "Cloud AI · this phone's data"
+            r == "own-device" -> "on-device" to "Local AI · on this phone"
+            r.startsWith("mesh:") -> r.split(":").let { p ->
+                (if (p.getOrNull(1) == "cloud") "cloud" else "on-device") to
+                    "${if (p.getOrNull(1) == "cloud") "Cloud" else "Local"} AI · via PHANTOM phone ${p.getOrNull(2)?.take(8) ?: ""}" }
+            else -> "cache" to "Shared answer · asked before"
+        }
+        return JSONObject().put("state", "answered").put("answer", a.answer).put("route", route).put("label", label)
+            .put("model", r).toString()
+    }
+
+    /** The details behind the scenes, for the Stations page. */
+    @JavascriptInterface
+    fun details(): String {
+        val hops = node.myHops
+        return JSONObject()
+            .put("reachable", node.reachable)
+            .put("station", station())
+            .put("via", node.link.via)
+            .put("wifiPermissionMissing", node.wifiDirect.missingPermission())
+            .put("wifiDiag", node.wifiDirect.diag())
+            .put("viaMs", if (node.link.via == "Wi-Fi") node.link.wifiMs else node.link.bluetoothMs)
+            .put("number", node.identity.id)
+            .put("bluetooth", node.radio.status)
+            .put("linked", node.radio.peerCount)
+            .put("internet", when (hops) { 0 -> "this phone"; Radio.UNKNOWN_HOPS -> "none in reach"; 1 -> "1 hop away"; else -> "$hops hops away" })
+            .put("carried", node.mesh.carried)
+            .put("answeredForOthers", node.answeredForOthers)
+            .toString()
+    }
+}

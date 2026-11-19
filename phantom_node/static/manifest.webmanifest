@@ -1,0 +1,11 @@
+{
+  "name": "PHANTOM",
+  "short_name": "PHANTOM",
+  "description": "Ask anything with AI on your own device, even with no internet. The cloud steps in only when needed.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#050806",
+  "theme_color": "#050806",
+  "icons": [{ "src": "./phantom.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
