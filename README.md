@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="PHANTOM" width="360"></p>
+
 # PHANTOM
 
 **Share AI like you share Wi-Fi. Everyone deserves to know.**

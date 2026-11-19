@@ -406,7 +406,7 @@ class Node private constructor(private val ctx: Context) {
             nm.createNotificationChannel(NotificationChannel("messages", "PHANTOM messages", NotificationManager.IMPORTANCE_HIGH))
             Notification.Builder(ctx, "messages")
         } else @Suppress("DEPRECATION") Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH)
-        nm.notify(2, b.setSmallIcon(R.drawable.ic_phantom).setAutoCancel(true).setColor(Color.parseColor("#3fb950"))
+        nm.notify(2, b.setSmallIcon(R.drawable.ic_phantom).setAutoCancel(true).setColor(Color.parseColor("#10b981"))
             .setContentTitle("PHANTOM message").setContentText("From ${from.take(8)}, no SIM needed").build())
     }
 }

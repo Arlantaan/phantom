@@ -485,6 +485,15 @@ def static_file(name: str, request: Request):
     return FileResponse(page, headers=NO_CACHE)
 
 
+@app.get("/static/brand/{name}")
+def brand_file(name: str):
+    """The PHANTOM logo and icons."""
+    page = (STATIC / "brand" / name).resolve()
+    if page.parent != (STATIC / "brand").resolve() or not page.is_file() or page.suffix not in (".png", ".svg"):
+        raise HTTPException(404)
+    return FileResponse(page, headers={"Cache-Control": "max-age=86400"})
+
+
 @app.get("/static/vendor/{name}")
 def vendor_file(name: str):
     """Local copy of the Firebase JS SDK, so the dashboard works with no internet at all."""

@@ -131,3 +131,6 @@ svg.i { width: 1.15em; height: 1.15em; flex: none; stroke: currentColor; fill: n
   *, *::after { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto !important; }
 }
+
+/* the PHANTOM logo as the brand mark */
+img.brand-mark { display: block; object-fit: cover; background: none; padding: 0; border-radius: 9px; box-shadow: 0 0 12px rgba(16,185,129,.35); }

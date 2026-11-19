@@ -1,9 +1,10 @@
 // PHANTOM offline cache: after the first visit, the app opens and answers with no internet
 // (local AI does the answering). Files are served from the cache and refreshed in the background.
-const CACHE = "phantom-v2";
+const CACHE = "phantom-v3";
 const SHELL = ["./", "./app.html", "./chat.js", "./chat.css", "./phantom.css", "./md.js", "./ai.js", "./firebase-config.js",
   "./phantom.svg", "./manifest.webmanifest", "./vendor/firebase-app.js", "./vendor/firebase-ai.js",
-  "./vendor/firebase-app-check.js", "./vendor/firebase-remote-config.js", "./vendor/jsQR.js"];
+  "./vendor/firebase-app-check.js", "./vendor/firebase-remote-config.js", "./vendor/jsQR.js",
+  "./brand/icon-48.png", "./brand/icon-192.png", "./brand/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

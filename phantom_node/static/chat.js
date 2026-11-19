@@ -53,7 +53,7 @@ const MARKUP = `
   <button class="scrim" id="scrim" aria-label="Close menu" tabindex="-1"></button>
   <aside class="side" id="side" aria-label="Chats">
     <div class="side-top">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">P</span><b>PHANTOM</b></div>
+      <div class="brand"><img class="brand-mark" src="${new URL("./brand/icon-192.png", import.meta.url).href}" alt=""><b>PHANTOM</b></div>
       <button class="iconbtn" id="side-toggle" aria-label="Close sidebar"><svg class="i"><use href="#i-panel"/></svg></button>
     </div>
     <nav class="nav">

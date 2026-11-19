@@ -526,3 +526,9 @@ def test_near_repeats_share_one_answer_instantly(client):
     assert again["outcome"] == "cached" and again["answer"] == "Gate B4 is in the B wing."
     other = ask(client, P.make_ask(P.new_key(), 1, "Where is gate B5?")).json()
     assert other["outcome"] == "accepted"                     # a different gate is a different question
+
+
+def test_the_logo_is_served_and_nothing_else_from_brand(client):
+    r = client.get("/static/brand/icon-192.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert client.get("/static/brand/..%2F..%2Fapp.py").status_code == 404
