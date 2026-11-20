@@ -323,7 +323,7 @@ async def listen(body: Listen):
 # where it stands (maps/, made with tools/). Each is NAME.json (places, "You are here") and, for the slick map,
 # NAME.pmtiles (offline vector tiles: streets, buildings, names).
 MAP_DIRS = [Path(__file__).resolve().parent.parent / "maps", STATIC / "maps"]
-MAP_DEFAULT = os.environ.get("PHANTOM_MAP", "hamad")
+MAP_DEFAULT = os.environ.get("PHANTOM_MAP", "")   # empty: the station's own area first, then the demo maps
 
 
 def map_path(map_id: str, ext: str) -> Path | None:
@@ -346,15 +346,16 @@ def station_maps():
             except ValueError:
                 continue
             out.append({"id": f.stem, "name": name, "tiles": map_path(f.stem, "pmtiles") is not None})
-    out.sort(key=lambda m: m["id"] != MAP_DEFAULT)
-    return out
+    if MAP_DEFAULT:
+        out.sort(key=lambda m: m["id"] != MAP_DEFAULT)
+    return out   # maps/ (where this station stands) before static/maps (demos)
 
 
 @app.get("/v1/map")
 def station_map(id: str = ""):
     """A station map: outlines, places a traveller looks for, and where the station stands ("You are
     here": a phone linked over Wi-Fi Direct is within about 50 m of it). Small enough for Bluetooth too."""
-    f = map_path(id or MAP_DEFAULT, "json")
+    f = map_path(id or MAP_DEFAULT or station_maps()[0]["id"], "json") if (id or MAP_DEFAULT or station_maps()) else None
     if not f:
         raise HTTPException(404, "this station has no such map")
     return FileResponse(f, media_type="application/json", headers=NO_CACHE)
@@ -363,7 +364,7 @@ def station_map(id: str = ""):
 @app.get("/v1/map/tiles")
 def station_map_tiles(id: str = ""):
     """The offline vector tiles for a map (PMTiles, one file of a few MB). Fetched once, kept on the phone."""
-    f = map_path(id or MAP_DEFAULT, "pmtiles")
+    f = map_path(id or MAP_DEFAULT or (station_maps() or [{"id": ""}])[0]["id"], "pmtiles")
     if not f:
         raise HTTPException(404, "no offline tiles for this map")
     return FileResponse(f, media_type="application/octet-stream")

@@ -87,6 +87,10 @@ def build(osm: dict, here: dict, name: str) -> dict:
         if key in seen:
             continue
         seen.add(key)
+        # The same place mapped twice (a point and its building): keep one when the name matches within 80 m.
+        if label and any(q["cat"] == cat and q["name"] == label and abs(q["lat"] - c[0]) < 0.0008
+                         and abs(q["lon"] - c[1]) < 0.0008 for q in places):
+            continue
         p = {"cat": cat, "name": label, "lat": round(c[0], 6), "lon": round(c[1], 6)}
         if t.get("level"):
             p["level"] = t["level"]

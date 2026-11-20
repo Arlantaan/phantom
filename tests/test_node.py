@@ -555,7 +555,7 @@ def test_station_hears_for_phones_that_cannot(client, monkeypatch):
 
 
 def test_station_serves_its_map(client):
-    m = client.get("/v1/map").json()
+    m = client.get("/v1/map", params={"id": "hamad"}).json()
     assert m["here"]["lat"] and m["attribution"].startswith("Map data © OpenStreetMap")
     cats = {p["cat"] for p in m["places"]}
     assert {"gate", "toilets", "prayer", "pharmacy"} <= cats
@@ -563,7 +563,10 @@ def test_station_serves_its_map(client):
 
 def test_station_lists_its_maps_and_serves_offline_tiles(client):
     maps = client.get("/v1/maps").json()
-    assert maps[0]["id"] == "hamad" and maps[0]["tiles"] is True
+    hamad = next(m for m in maps if m["id"] == "hamad")
+    assert hamad["tiles"] is True
+    own = [m["id"] for m in maps if (node.MAP_DIRS[0] / f"{m['id']}.json").is_file()]
+    assert [m["id"] for m in maps][:len(own)] == own   # where the station stands comes before the demos
     r = client.get("/v1/map/tiles", params={"id": "hamad"})
     assert r.status_code == 200 and r.content[:7] == b"PMTiles"
     assert client.get("/v1/map", params={"id": "../app"}).status_code == 404     # no paths outside the maps

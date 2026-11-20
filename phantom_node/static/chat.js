@@ -800,15 +800,16 @@ export function startChat(transport) {
   // toilet, prayer room or gate with distance and direction, so most people never need to ask. The words
   // are translated once into the phone's language by the station's Translator, and kept on the phone.
   const MAP_CATS = [
-    ["gate", "Gates", "✈️"], ["toilets", "Toilets", "🚻"], ["prayer", "Prayer rooms", "🕌"], ["pharmacy", "Pharmacy & medical", "💊"],
-    ["police", "Police", "🚓"], ["transport", "Exits & transport", "🚌"], ["money", "Money & ATM", "💱"], ["info", "Information", "ℹ️"],
+    ["gate", "Gates", "✈️"], ["toilets", "Toilets", "🚻"], ["pharmacy", "Pharmacy & medical", "💊"], ["police", "Police", "🚓"],
+    ["prayer", "Prayer rooms", "🕌"], ["transport", "Exits & transport", "🚌"], ["money", "Money & ATM", "💱"], ["info", "Information", "ℹ️"],
     ["water", "Drinking water", "🚰"], ["market", "Markets & shops", "🛒"], ["food", "Food & drink", "🍽️"], ["fuel", "Fuel", "⛽"],
     ["lounge", "Lounges", "🛋️"], ["shop", "Shops", "🛍️"], ["hotel", "Hotels", "🏨"], ["smoking", "Smoking", "🚬"]];
-  const MAP_WORDS = ["You are here", "Search: gate C15, pharmacy, toilets…", "Nearest", "min walk", "level",
+  const MAP_WORDS = ["You are here", "Search: gate C15, pharmacy, toilets…", "Search: pharmacy, police, food…", "Nearest", "min walk", "level",
     "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west", "Gate", "Loading the station's map…",
     "This station has no map.", "No match. Try a gate number like C15, or tap a button above.", "Live GPS", "At the station"];
-  let mapId = store.get("phantom-map-id", null), mapList = null;
-  let mapData = mapId ? store.get(`phantom-map-${mapId}`, null) : null, mapCat = null, mapPick = null, mapQuery = "", mapView = null;
+  // The station's own area first; a map is remembered only when the person picks it themselves.
+  let mapId = store.get("phantom-map-choice", null), mapList = null;
+  let mapData = null, mapCat = null, mapPick = null, mapQuery = "", mapView = null;
   let mapWords = null, mapLoading = false, gps = null, gpsWatch = null;
   const mapLang = () => (interp.mine || MY).slice(0, 2).toLowerCase();
   const T = (w) => (mapWords && mapWords[w]) || w;
@@ -820,7 +821,7 @@ export function startChat(transport) {
       if (transport.maps) mapList = await transport.maps();
       if (!mapId || (mapList?.length && !mapList.some((m) => m.id === mapId))) mapId = mapList?.[0]?.id || "hamad";
       const m = await transport.map(mapId);
-      if (m?.places) { mapData = m; mapCat = null; store.set(`phantom-map-${mapId}`, m); store.set("phantom-map-id", mapId); }
+      if (m?.places) { mapData = m; mapCat = null; store.set(`phantom-map-${mapId}`, m); }
     } catch {}
     mapLoading = false;
     if (view === "map") renderMap(true);
@@ -962,7 +963,7 @@ export function startChat(transport) {
     if (refit) {
       const pts = [herePos(), ...(mapPick ? [mapPick] : near.map((n) => n.p))];
       const lons = pts.map((p) => p.lon), lats = pts.map((p) => p.lat);
-      ml.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, maxZoom: 18, duration: 700 });
+      ml.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: 70, bottom: 60, left: 60, right: 96 }, maxZoom: 18, duration: 700 });
     }
     updateHere();
     return true;
@@ -1022,7 +1023,7 @@ export function startChat(transport) {
         `<option value="${esc(m.id)}"${m.id === mapId ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select>` : `<b>${esc(mapData.name)}</b>`;
       page.innerHTML = `<div id="map-ui" class="map">` +
         `<div class="map-head">${switcher}<span id="map-live">📍 ${esc(T("At the station"))}</span></div>` +
-        `<input id="map-q" class="map-q" type="search" autocomplete="off" placeholder="${esc(T("Search: gate C15, pharmacy, toilets…"))}">` +
+        `<input id="map-q" class="map-q" type="search" autocomplete="off" placeholder="${esc(T(mapData.places.some((p) => p.cat === "gate") ? "Search: gate C15, pharmacy, toilets…" : "Search: pharmacy, police, food…"))}">` +
         `<div class="map-cats" id="map-cats">${cats().map((c) => `<button type="button" data-cat="${c[0]}">${c[2]} ${esc(T(c[1]))}</button>`).join("")}</div>` +
         `<div class="map-box" id="map-box"><svg id="map-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>` +
         `<div class="map-zoom"><button type="button" data-z="in" aria-label="Zoom in">${icon("plus")}</button>` +
@@ -1035,7 +1036,7 @@ export function startChat(transport) {
       q.oninput = () => { mapQuery = q.value; mapPick = null; listMap(true); };
       page.querySelector("#map-pick")?.addEventListener("change", (e) => {
         mapId = e.target.value; mapData = store.get(`phantom-map-${mapId}`, null); mapPick = null; mapQuery = ""; mapCat = null; mapView = null;
-        store.set("phantom-map-id", mapId); if (mapData) renderMap(true); else { mapData = null; renderMap(true); }
+        store.set("phantom-map-choice", mapId); renderMap(true);
       });
       page.querySelector("#map-cats").onclick = (e) => {
         const b = e.target.closest("button[data-cat]"); if (!b) return;
