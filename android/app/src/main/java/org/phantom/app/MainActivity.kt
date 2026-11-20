@@ -78,7 +78,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        voice = Voice(this, web)
+        voice = Voice(this, web) { lang, pcm -> node.link.hear(lang, pcm) }   // the station hears what this phone can't
         web.addJavascriptInterface(voice, "PhantomVoice")   // mic and read-aloud for the chat
         web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
         setContentView(web)

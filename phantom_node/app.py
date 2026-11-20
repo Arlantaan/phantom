@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from . import listen as ears
 from . import protocol as P
 from .store import Store
 
@@ -46,6 +47,11 @@ store = Store(DATA_DIR, NODE_NAME)
 def check_ledger_in_background():
     import threading
     threading.Thread(target=store.ledger_still_ok, daemon=True).start()   # the long first check, off the request path
+
+
+@app.on_event("startup")
+def warm_the_ears():
+    ears.warm()   # load the speech model now, so the first phone that speaks doesn't wait for it
 
 
 @app.on_event("startup")
@@ -288,6 +294,28 @@ def image_mime(raw: bytes) -> str | None:
     if raw[:4] == b"\x89PNG":
         return "image/png"
     return None   # Gemini Nano takes JPEG and PNG only
+
+
+class Listen(BaseModel):
+    lang: str = Field(default="", max_length=20, pattern=r"^([A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*)?$")
+    pcm: str = Field(min_length=4, max_length=16000 * 2 * ears.MAX_SECONDS * 4 // 3 + 4)   # base64
+
+
+@app.post("/v1/listen")
+async def listen(body: Listen):
+    """A phone that can't understand this language offline sends a recording; the station hears it.
+
+    `pcm`: base64 of 16 kHz mono signed 16-bit audio. Returns {"text"}. Works with no internet anywhere.
+    """
+    if not ears.ready():
+        return JSONResponse({"code": "no-model", "detail": "this station has no speech model yet"}, status_code=503)
+    try:
+        raw = base64.b64decode(body.pcm, validate=True)
+    except (binascii.Error, ValueError):
+        return JSONResponse({"code": "audio", "detail": "not valid base64"}, status_code=400)
+    t0 = time.monotonic()
+    text = await asyncio.to_thread(ears.transcribe, raw, body.lang)
+    return {"text": text, "ms": round((time.monotonic() - t0) * 1000), "seconds": round(len(raw) / 32000, 1)}
 
 
 @app.post("/v1/guest/ask", status_code=201)

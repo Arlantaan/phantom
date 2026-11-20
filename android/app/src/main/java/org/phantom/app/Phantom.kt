@@ -362,6 +362,18 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
         return JSONObject(text).getString("id")
     }
 
+    /**
+     * The station's ears: this phone can't understand `lang` offline (no speech pack, no data to fetch one),
+     * so it sends the recording (base64 of 16 kHz mono 16-bit audio) and the station turns it into text.
+     */
+    fun hear(lang: String, pcmB64: String): String {
+        val body = JSONObject().put("lang", lang).put("pcm", pcmB64).toString()
+        val (code, text) = call("POST", "/v1/listen", body, 60_000)
+        if (code == 503) throw Unreachable("the station has no speech model yet")
+        if (code != 200) throw Unreachable("the station couldn't hear it (http $code)")
+        return JSONObject(text).optString("text")
+    }
+
     /** `have`: how much of a streaming answer this phone already has; returns early when there is more. */
     fun poll(id: String, waitS: Int, have: Int = -1): JSONObject? {
         val (code, text) = call("GET", "/v1/answers/$id?wait=$waitS&have=$have", timeoutMs = (waitS + 5) * 1000)

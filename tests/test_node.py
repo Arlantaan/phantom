@@ -540,3 +540,15 @@ def test_the_logo_is_served_and_nothing_else_from_brand(client):
     r = client.get("/static/brand/icon-192.png")
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     assert client.get("/static/brand/..%2F..%2Fapp.py").status_code == 404
+
+
+def test_station_hears_for_phones_that_cannot(client, monkeypatch):
+    from phantom_node import listen as ears
+    monkeypatch.setattr(ears, "ready", lambda: False)
+    assert client.post("/v1/listen", json={"lang": "fr-FR", "pcm": "AAAA"}).status_code == 503   # no model: says so
+    monkeypatch.setattr(ears, "ready", lambda: True)
+    monkeypatch.setattr(ears, "transcribe", lambda pcm, lang: f"{lang}:{len(pcm)}")
+    r = client.post("/v1/listen", json={"lang": "fr-FR", "pcm": "AAAA"})
+    assert r.status_code == 200 and r.json()["text"] == "fr-FR:3"
+    assert client.post("/v1/listen", json={"lang": "fr-FR", "pcm": "!!!!"}).status_code == 400
+    assert client.post("/v1/listen", json={"lang": "fr FR; drop", "pcm": "AAAA"}).status_code == 422

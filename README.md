@@ -39,6 +39,7 @@ with a GPU.
 
 - **Local first, cloud as the fallback**, everywhere. Every answer says honestly whether it came from on-device AI or the cloud.
 - **Phones with no SIM and no data** get the same AI over Wi-Fi Direct (linked automatically) or Bluetooth.
+- **The station's ears**: a phone with no data can't download a speech pack for French or Chinese, so it records instead and the station turns the speech into text, offline (Whisper on the station, about 100 languages, ~1 s).
 - **Voice in and out**, and a **hands-free Translator**: the traveller speaks their language, PHANTOM says it in the staff's language, and back.
 - **Photos**: point the camera at a sign, a ticket or a label and ask about it. Gemini Nano reads it on the station.
 - **Chrome's built-in AI, offline**: Translator, Language Detector and Summarizer, plus write / simplify / proofread through Gemini Nano. **Prepare for offline** downloads every model and 14 languages (to and from English) in advance.
@@ -71,6 +72,7 @@ You need Windows 10 or 11, Python 3.12+, and Google Chrome on a machine that can
 ```
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python -m phantom_node.listen download
 start-phantom.bat
 ```
 

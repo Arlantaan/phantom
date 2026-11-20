@@ -21,8 +21,76 @@ import java.util.Locale
  * answers aloud with the phone's own text-to-speech voice, which works offline too.
  * Events go back to the page as window.phantomVoice({ type: "partial" | "final" | "end" | "error", text }).
  */
-class Voice(private val activity: Activity, private val web: WebView) {
+class Voice(private val activity: Activity, private val web: WebView,
+            private val hear: (lang: String, pcmB64: String) -> String) {
     companion object { const val MIC_PERMISSION = 8; const val VOICE_SCREEN = 9 }
+
+    // --- the station's ears ----------------------------------------------------------------------------
+    // A phone with no data can't download a speech pack, so for a language it can't understand offline it
+    // records the speaker instead, and the station turns the recording into text (Whisper, on the station,
+    // offline). Recording needs no language pack: this works on every phone, in every language.
+
+    private val stationLangs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()   // heard by the station
+    @Volatile private var recording: Thread? = null
+    @Volatile private var stopRecording = false
+    private fun base(lang: String) = lang.ifBlank { Locale.getDefault().toLanguageTag() }.substringBefore('-').lowercase()
+
+    private fun listenViaStation() {
+        if (recording != null) return
+        stopRecording = false
+        val lang = listenLang.ifBlank { Locale.getDefault().toLanguageTag() }
+        recording = Thread {
+            try {
+                val pcm = record()
+                if (pcm == null) emit("error", "Didn't catch that. Tap the mic and try again.")
+                else {
+                    emit("hearing")   // the station is turning it into text
+                    val text = hear(lang, android.util.Base64.encodeToString(pcm, android.util.Base64.NO_WRAP))
+                    if (text.isBlank()) emit("error", "Didn't catch that. Tap the mic and try again.") else emit("final", text)
+                }
+            } catch (e: Exception) {
+                emit("error", "The station couldn't hear that: ${e.message}")
+            } finally { recording = null; emit("end") }
+        }.also { it.start() }
+    }
+
+    /**
+     * Record one utterance: 16 kHz mono 16-bit. Starts when someone speaks, stops after 1.2 s of quiet,
+     * after 8 s with nobody speaking, at 15 s, or when the mic is tapped. Null if nobody spoke.
+     */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun record(): ByteArray? {
+        val rate = 16000
+        val min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO,
+            android.media.AudioFormat.ENCODING_PCM_16BIT)
+        val rec = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
+            android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate))
+        if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) { rec.release(); throw IllegalStateException("the microphone is busy") }
+        val out = java.io.ByteArrayOutputStream()
+        val frame = ShortArray(rate / 10)                 // 100 ms
+        val bytes = java.nio.ByteBuffer.allocate(frame.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var floor = 0.0; var frames = 0; var speaking = false; var quiet = 0; var speech = 0
+        rec.startRecording()
+        emit("ready")
+        try {
+            while (!stopRecording) {
+                val n = rec.read(frame, 0, frame.size)
+                if (n <= 0) break
+                frames++
+                var sum = 0.0
+                for (i in 0 until n) sum += frame[i].toDouble() * frame[i]
+                val rms = kotlin.math.sqrt(sum / n)
+                if (frames <= 3) floor = maxOf(floor, rms)   // the first 300 ms: how loud the room is
+                val loud = frames > 3 && rms > maxOf(floor * 2.5, 450.0)
+                bytes.clear(); for (i in 0 until n) bytes.putShort(frame[i]); out.write(bytes.array(), 0, n * 2)
+                if (loud) { speaking = true; speech++; quiet = 0 } else if (speaking) quiet++
+                if (speaking && quiet >= 12) break        // 1.2 s of quiet after speaking: done
+                if (!speaking && frames >= 80) break       // 8 s and nobody spoke
+                if (frames >= 150) break                   // 15 s at most
+            }
+        } finally { runCatching { rec.stop() }; rec.release() }
+        return if (speech >= 3) out.toByteArray() else null
+    }
 
     private var recognizer: SpeechRecognizer? = null
     private var onDevice = false
@@ -65,17 +133,19 @@ class Voice(private val activity: Activity, private val web: WebView) {
             activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), MIC_PERMISSION)
             return@runOnUiThread
         }
-        restart(120)   // a clean start: whatever the last round left behind is cancelled first
+        // A language this phone can't hear offline goes straight to the station's ears.
+        if (base(lang) in stationLangs) listenViaStation() else restart(120)   // restart: a clean start
     }
 
     @JavascriptInterface
-    fun stopListening() = activity.runOnUiThread { recognizer?.stopListening() }
+    fun stopListening() = activity.runOnUiThread { stopRecording = true; recognizer?.stopListening() }
 
     /** Called by the activity when the mic permission prompt closes. */
     fun permissionResult(granted: Boolean) {
         if (!wantListen) return
         wantListen = false
-        if (granted) restart(150) else emit("error", "PHANTOM needs the microphone to hear you.")
+        if (!granted) emit("error", "PHANTOM needs the microphone to hear you.")
+        else if (base(listenLang) in stationLangs) listenViaStation() else restart(150)
     }
 
     // One recogniser, reused. Android's recogniser stays "busy" (error 8) for a moment after each round, and
@@ -100,8 +170,13 @@ class Voice(private val activity: Activity, private val web: WebView) {
             if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT || error == 11) {
                 retries = 0; listenWithVoiceScreen(); return   // still stuck: the phone's own voice screen listens instead
             }
-            if (onDevice && (error == 12 || error == 13) && useOnDevice) {   // language not on the phone offline
-                useOnDevice = false; retries = 0; restart(200); return
+            // This phone can't understand the language offline (no speech pack), or its recogniser needs the
+            // internet it doesn't have: the station listens instead. Local first: a station before Google's cloud.
+            if (error == 12 || error == 13 || (!onDevice && (error == SpeechRecognizer.ERROR_NETWORK ||
+                    error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || error == SpeechRecognizer.ERROR_SERVER))) {
+                stationLangs.add(base(listenLang)); retries = 0
+                handler.removeCallbacksAndMessages(null); recognizer?.cancel()
+                listenViaStation(); return
             }
             retries = 0
             emit("error", when (error) {
@@ -153,7 +228,7 @@ class Voice(private val activity: Activity, private val web: WebView) {
     }
 
     private fun startListening() {
-        if (!SpeechRecognizer.isRecognitionAvailable(activity)) { listenWithVoiceScreen(); return }
+        if (!SpeechRecognizer.isRecognitionAvailable(activity)) { listenViaStation(); return }   // no speech service at all
         // On-device first: no internet needed, and nothing you say leaves the phone.
         val wantOnDevice = useOnDevice && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
         if (recognizer == null || onDevice != wantOnDevice) {
@@ -187,5 +262,5 @@ class Voice(private val activity: Activity, private val web: WebView) {
     @JavascriptInterface
     fun stopSpeaking() { tts?.stop() }
 
-    fun close() { handler.removeCallbacksAndMessages(null); recognizer?.destroy(); recognizer = null; tts?.shutdown(); tts = null }
+    fun close() { stopRecording = true; handler.removeCallbacksAndMessages(null); recognizer?.destroy(); recognizer = null; tts?.shutdown(); tts = null }
 }

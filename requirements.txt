@@ -1,3 +1,4 @@
+faster-whisper==1.2.1   # the station's ears: offline speech to text (python -m phantom_node.listen download)
 cryptography==50.0.2
 fastapi==0.163.1
 httpx==0.28.1

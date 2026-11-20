@@ -671,6 +671,7 @@ export function startChat(transport) {
       errored = false;
       voice.listen((ev) => {
         if (run !== trRun || finished) return;
+        if (ev.type === "hearing") { trStatus("Understanding… (the station is listening)"); return; }
         if (ev.type === "partial" || ev.type === "final") { said = ev.text; trStatus(`“${said}”`); }
         if (ev.type === "final" && said.trim()) {
           finished = true; trListening = null; renderTranslator(); translateTurn(who, said.trim(), run); return;
