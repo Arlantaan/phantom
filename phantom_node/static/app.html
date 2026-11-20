@@ -60,7 +60,10 @@ chat = startChat({
     return { answer: a.text, route: a.route, model: a.model };
   },
   async wait() { return { state: "waiting" }; },
-  async map() { const r = await fetch("./maps/hamad.json"); return r.ok ? r.json() : null; },   // the demo station's map
+  // The demo station's map: places and the offline vector tiles (streets, buildings) for the slick map.
+  async maps() { return [{ id: "hamad", name: "Hamad International Airport (demo)", tiles: true }]; },
+  async map(id = "hamad") { const r = await fetch(`./maps/${id}.json`); return r.ok ? r.json() : null; },
+  async mapTiles(id = "hamad") { const r = await fetch(`./maps/${id}.pmtiles`); return r.ok ? r.arrayBuffer() : null; },
   page(_, el) {
     const [label, tone, text] = LOCAL_TEXT[local.device] || [local.device, "muted", ""];
     const cloud = { verified: ["Ready", "cloud"], rejected: ["Blocked", "bad"], offline: ["Offline", "muted"], checking: ["Checking…", "muted"] }[local.appcheck];

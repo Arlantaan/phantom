@@ -375,9 +375,32 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
     }
 
     /** The station's map (JSON), or null if this station has none. */
-    fun stationMap(): String? {
-        val (code, text) = call("GET", "/v1/map", timeoutMs = 30_000)
+    fun stationMap(id: String): String? {
+        val (code, text) = call("GET", "/v1/map?id=$id", timeoutMs = 30_000)
         return if (code == 200 && text.startsWith("{")) text else null
+    }
+
+    /** The station's maps: [{id, name, tiles}]. */
+    fun stationMaps(): String? {
+        val (code, text) = call("GET", "/v1/maps", timeoutMs = 15_000)
+        return if (code == 200 && text.startsWith("[")) text else null
+    }
+
+    /**
+     * Download a file from the station (the offline map, a few MB) over Wi-Fi Direct or Wi-Fi. Never over
+     * Bluetooth: far too slow for megabytes. Written to `dest` only when complete.
+     */
+    fun download(path: String, dest: java.io.File): Boolean {
+        val ip = direct()
+        val base = if (ip != null) "http://$ip:8080" else outbox.gateway
+        val c = (if (ip != null) (directNet()?.openConnection(URL(base + path)) ?: open(base + path, pin = false))
+                 else open(base + path)) as HttpURLConnection
+        c.connectTimeout = 3_000; c.readTimeout = 60_000
+        if (c.responseCode != 200) return false
+        val part = java.io.File(dest.path + ".part")
+        c.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+        dest.delete()
+        return part.renameTo(dest)
     }
 
     /** `have`: how much of a streaming answer this phone already has; returns early when there is more. */

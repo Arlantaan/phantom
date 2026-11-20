@@ -61,16 +61,19 @@ class Node private constructor(private val ctx: Context) {
 
     // The station's map: fetched once, kept on the phone, so it opens instantly and still works out of reach.
     private val mapPrefs = ctx.getSharedPreferences("phantom-map", Context.MODE_PRIVATE)
-    @Volatile var mapJson: String? = mapPrefs.getString("map", null); private set
-    @Volatile private var mapFetching = false
-    fun fetchMap() {
-        if (mapFetching) return
-        mapFetching = true
-        io.execute {
-            try { link.stationMap()?.let { mapJson = it; mapPrefs.edit().putString("map", it).apply() } }
-            catch (e: Exception) { radio.log("map: ${e.message}") }
-            finally { mapFetching = false }
-        }
+    private val mapBusy = ConcurrentHashMap.newKeySet<String>()
+    private fun safeId(id: String) = id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(40)
+    @Volatile var mapsJson: String? = mapPrefs.getString("maps", null); private set
+    fun fetchMaps() = background("maps") { link.stationMaps()?.let { mapsJson = it; mapPrefs.edit().putString("maps", it).apply() } }
+    fun mapJson(id: String): String? = mapPrefs.getString("map-${safeId(id)}", null)
+    fun fetchMap(id: String) = safeId(id).let { s -> background("map-$s") { link.stationMap(s)?.let { mapPrefs.edit().putString("map-$s", it).apply() } } }
+    /** The offline map tiles live in files/maps; the chat's map reads them through the app's own page origin. */
+    fun tilesFile(id: String) = java.io.File(java.io.File(ctx.filesDir, "maps").apply { mkdirs() }, "${safeId(id)}.pmtiles")
+    fun fetchTiles(id: String) { if (tilesFile(id).length() == 0L) background("tiles-${safeId(id)}") { link.download("/v1/map/tiles?id=${safeId(id)}", tilesFile(id)) } }
+    fun tilesState(id: String) = when { tilesFile(id).length() > 0 -> "ready"; "tiles-${safeId(id)}" in mapBusy -> "loading"; else -> "none" }
+    private fun background(key: String, work: () -> Unit) {
+        if (!mapBusy.add(key)) return
+        io.execute { try { work() } catch (e: Exception) { radio.log("$key: ${e.message}") } finally { mapBusy.remove(key) } }
     }
 
     init {

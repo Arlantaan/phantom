@@ -60,13 +60,16 @@ class Bridge(private val node: Node) {
             .put("model", r).toString()
     }
 
-    /** Fetch the station's map in the background; mapData() has it when it arrives. */
-    @JavascriptInterface
-    fun fetchMap() = node.fetchMap()
-
-    /** The station's map as JSON, or "" while it is still on its way (and no copy was kept). */
-    @JavascriptInterface
-    fun mapData(): String = node.mapJson ?: ""
+    // --- the station's maps: fetched in the background, kept on the phone ------------------------------
+    @JavascriptInterface fun fetchMaps() = node.fetchMaps()
+    /** [{id, name, tiles}] as JSON, or "" until the station has answered once. */
+    @JavascriptInterface fun mapsList(): String = node.mapsJson ?: ""
+    @JavascriptInterface fun fetchMap(id: String) = node.fetchMap(id)
+    /** One map as JSON, or "" while it is still on its way. */
+    @JavascriptInterface fun mapData(id: String): String = node.mapJson(id) ?: ""
+    /** Download the map's offline tiles; tilesState(id) says "loading", "ready" or "none". */
+    @JavascriptInterface fun fetchTiles(id: String) = node.fetchTiles(id)
+    @JavascriptInterface fun tilesState(id: String): String = node.tilesState(id)
 
     /** The details behind the scenes, for the Stations page. */
     @JavascriptInterface

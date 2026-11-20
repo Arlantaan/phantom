@@ -290,3 +290,20 @@
 .map-credit { color: var(--muted); font-size: 11.5px; margin: 0; }
 .map-empty { display: grid; place-items: center; gap: 10px; padding: 60px 0; color: var(--muted); }
 .map-empty .i { width: 40px; height: 40px; }
+
+/* the slick map (MapLibre, offline tiles from the station) */
+.map-box.slick { background: #0b0f0d; }
+.map-box .map-zoom { z-index: 3; }
+.map-switch { appearance: none; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); font: inherit;
+  font-weight: 600; font-size: 15px; border-radius: 12px; padding: 8px 12px; max-width: 100%; }
+#map-live { color: var(--brand-2); font-size: 13px; }
+.ml-here { display: grid; place-items: center; pointer-events: none; }
+.ml-here i { width: 18px; height: 18px; border-radius: 50%; background: #60a5fa; border: 3px solid #fff;
+  box-shadow: 0 0 0 10px rgba(96, 165, 250, .25); animation: ml-here 1.8s ease-in-out infinite; }
+.ml-here span { position: absolute; top: 24px; white-space: nowrap; font: 600 12px var(--font); color: #93c5fd;
+  text-shadow: 0 0 3px #000, 0 0 3px #000; }
+@keyframes ml-here { 50% { box-shadow: 0 0 0 18px rgba(96, 165, 250, .08); } }
+.maplibregl-ctrl-attrib { font-size: 10px; }
+.map-box .maplibregl-ctrl-attrib, .map-box .maplibregl-ctrl-attrib.maplibregl-compact { background: rgba(7, 18, 13, .78) !important; color: var(--muted); border-radius: 10px; }
+.map-box .maplibregl-ctrl-attrib a { color: var(--ink-2); }
+.map-box .maplibregl-ctrl-attrib-button { filter: invert(1); background-color: transparent; }

@@ -559,3 +559,12 @@ def test_station_serves_its_map(client):
     assert m["here"]["lat"] and m["attribution"].startswith("Map data © OpenStreetMap")
     cats = {p["cat"] for p in m["places"]}
     assert {"gate", "toilets", "prayer", "pharmacy"} <= cats
+
+
+def test_station_lists_its_maps_and_serves_offline_tiles(client):
+    maps = client.get("/v1/maps").json()
+    assert maps[0]["id"] == "hamad" and maps[0]["tiles"] is True
+    r = client.get("/v1/map/tiles", params={"id": "hamad"})
+    assert r.status_code == 200 and r.content[:7] == b"PMTiles"
+    assert client.get("/v1/map", params={"id": "../app"}).status_code == 404     # no paths outside the maps
+    assert client.get("/v1/map/tiles", params={"id": "nope"}).status_code == 404

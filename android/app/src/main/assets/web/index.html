@@ -73,11 +73,24 @@ const chat = startChat({
     }
     throw new Error("photo still waiting");
   },
-  async map() {   // the station's map: fetched once over Wi-Fi Direct (or Bluetooth) and kept on the phone
-    app.fetchMap();
-    for (let i = 0; i < 160; i++) {
-      const s = app.mapData();
-      if (s) return JSON.parse(s);
+  // The station's maps: fetched over Wi-Fi Direct (or Bluetooth) and kept on the phone, so they open
+  // instantly and still work out of reach. The offline tiles (a few MB) come over Wi-Fi Direct only.
+  async maps() {
+    app.fetchMaps();
+    for (let i = 0; i < 40; i++) { const s = app.mapsList(); if (s) return JSON.parse(s); await sleep(250); }
+    return null;
+  },
+  async map(id) {
+    app.fetchMap(id);
+    for (let i = 0; i < 160; i++) { const s = app.mapData(id); if (s) return JSON.parse(s); await sleep(250); }
+    return null;
+  },
+  async mapTiles(id) {
+    app.fetchTiles(id);
+    for (let i = 0; i < 480; i++) {   // up to 2 minutes for a few MB over Wi-Fi Direct
+      const st = app.tilesState(id);
+      if (st === "ready") { const r = await fetch(`/maps/${id}.pmtiles`); return r.ok ? r.arrayBuffer() : null; }
+      if (st === "none" && i > 8) return null;   // no Wi-Fi path or no tiles: the simple map stays
       await sleep(250);
     }
     return null;

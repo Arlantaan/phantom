@@ -32,7 +32,10 @@ class MainActivity : Activity() {
 
     // The bundled page is served from a private https origin, so the chat's JavaScript modules load normally.
     private val assets by lazy {
-        WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
+        WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            // the station's offline maps, downloaded into the app's own storage
+            .addPathHandler("/maps/", WebViewAssetLoader.InternalStoragePathHandler(this, File(filesDir, "maps").apply { mkdirs() }))
+            .build()
     }
 
     @SuppressLint("SetJavaScriptEnabled")

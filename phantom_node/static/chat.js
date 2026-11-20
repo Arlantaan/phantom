@@ -277,6 +277,7 @@ export function startChat(transport) {
   }
   function go(v) {
     if (view === "speak" && v !== "speak") stopTranslator();   // leaving the Translator stops its mic and voice
+    if (view === "map" && v !== "map") { stopGps(); if (ml) { ml.remove(); ml = null; mlFor = null; hereMarker = null; } }
     view = v; closeSide(); shown = null; render(); $("#scroll").scrollTop = 0;
   }
   function newChat() { currentId = null; photo = null; renderPhoto(); save(); go("chat"); $("#q").focus({ preventScroll: true }); }
@@ -799,22 +800,28 @@ export function startChat(transport) {
   // toilet, prayer room or gate with distance and direction, so most people never need to ask. The words
   // are translated once into the phone's language by the station's Translator, and kept on the phone.
   const MAP_CATS = [
-    ["gate", "Gates", "✈️"], ["toilets", "Toilets", "🚻"], ["prayer", "Prayer rooms", "🕌"], ["pharmacy", "Pharmacy", "💊"],
-    ["transport", "Exits & transport", "🚌"], ["money", "Money & ATM", "💱"], ["info", "Information", "ℹ️"],
-    ["water", "Drinking water", "🚰"], ["food", "Food & drink", "🍽️"], ["lounge", "Lounges", "🛋️"], ["shop", "Shops", "🛍️"],
-    ["hotel", "Hotels", "🏨"], ["smoking", "Smoking", "🚬"]];
+    ["gate", "Gates", "✈️"], ["toilets", "Toilets", "🚻"], ["prayer", "Prayer rooms", "🕌"], ["pharmacy", "Pharmacy & medical", "💊"],
+    ["police", "Police", "🚓"], ["transport", "Exits & transport", "🚌"], ["money", "Money & ATM", "💱"], ["info", "Information", "ℹ️"],
+    ["water", "Drinking water", "🚰"], ["market", "Markets & shops", "🛒"], ["food", "Food & drink", "🍽️"], ["fuel", "Fuel", "⛽"],
+    ["lounge", "Lounges", "🛋️"], ["shop", "Shops", "🛍️"], ["hotel", "Hotels", "🏨"], ["smoking", "Smoking", "🚬"]];
   const MAP_WORDS = ["You are here", "Search: gate C15, pharmacy, toilets…", "Nearest", "min walk", "level",
     "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west", "Gate", "Loading the station's map…",
-    "This station has no map.", "No match. Try a gate number like C15, or tap a button above."];
-  let mapData = store.get("phantom-map", null), mapCat = "gate", mapPick = null, mapQuery = "", mapView = null;
-  let mapWords = null, mapLoading = false;
+    "This station has no map.", "No match. Try a gate number like C15, or tap a button above.", "Live GPS", "At the station"];
+  let mapId = store.get("phantom-map-id", null), mapList = null;
+  let mapData = mapId ? store.get(`phantom-map-${mapId}`, null) : null, mapCat = null, mapPick = null, mapQuery = "", mapView = null;
+  let mapWords = null, mapLoading = false, gps = null, gpsWatch = null;
   const mapLang = () => (interp.mine || MY).slice(0, 2).toLowerCase();
   const T = (w) => (mapWords && mapWords[w]) || w;
 
   async function loadMap() {
     if (mapLoading || !transport.map) return;
     mapLoading = true;
-    try { const m = await transport.map(); if (m?.places) { mapData = m; store.set("phantom-map", m); } } catch {}
+    try {
+      if (transport.maps) mapList = await transport.maps();
+      if (!mapId || (mapList?.length && !mapList.some((m) => m.id === mapId))) mapId = mapList?.[0]?.id || "hamad";
+      const m = await transport.map(mapId);
+      if (m?.places) { mapData = m; mapCat = null; store.set(`phantom-map-${mapId}`, m); store.set("phantom-map-id", mapId); }
+    } catch {}
     mapLoading = false;
     if (view === "map") renderMap(true);
   }
@@ -847,25 +854,126 @@ export function startChat(transport) {
     }
     return inn;
   }
-  const areaOf = (p) => mapData.outlines.find((o) => o.kind === "terminal" && o.name && inside(p, o.pts))?.name || "";
-  const placeName = (p) => p.cat === "gate" ? `${T("Gate")} ${p.name.replace(/^Gate\s*/i, "")}`
-    : p.name || T(MAP_CATS.find((c) => c[0] === p.cat)?.[1] || p.cat);
+  // You are here: the phone's own GPS (satellites, no internet) when it has a fix on this map; otherwise the
+  // station, which a phone linked over Wi-Fi Direct is within about 50 m of (and indoors, GPS often fails).
+  const onThisMap = (g) => g && g.acc < 150 && metres(mapData.here, g) < 6000;
+  const herePos = () => (onThisMap(gps) ? gps : mapData.here);
+  function startGps() {
+    if (gpsWatch !== null || !navigator.geolocation) return;
+    gpsWatch = navigator.geolocation.watchPosition((p) => {
+      const was = onThisMap(gps);
+      gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
+      if (view === "map" && mapData) { if (was !== onThisMap(gps)) listMap(false); else updateHere(); }
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+  }
+  function stopGps() { if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; }
+
+  const areaOf = (p) => mapData.outlines?.find((o) => o.kind === "terminal" && o.name && inside(p, o.pts))?.name || "";
+  const catOf = (k) => MAP_CATS.find((c) => c[0] === k);
+  const placeName = (p) => p.cat === "gate" ? `${T("Gate")} ${p.name.replace(/^Gate\s*/i, "")}` : p.name || T(catOf(p.cat)?.[1] || p.cat);
   function howFar(p) {
-    const here = mapData.here, d = metres(here, p);
+    const here = herePos(), d = metres(here, p);
     const m = d < 1000 ? `${Math.max(10, Math.round(d / 10) * 10)} m` : `${(d / 1000).toFixed(1)} km`;
     return `${m} ${T(DIRS[Math.round(heading(here, p) / 45) % 8])} · ~${Math.max(1, Math.round(d / 75))} ${T("min walk")}`;
   }
+  const cats = () => MAP_CATS.filter((c) => mapData.places.some((p) => p.cat === c[0]));
   function matches() {
     const q = mapQuery.trim().toLowerCase();
     const all = mapData.places;
-    if (!q) return all.filter((p) => p.cat === mapCat);
+    if (!q) return all.filter((p) => p.cat === (mapCat || cats()[0]?.[0]));
     const gate = /^(gate\s*)?([a-e]\s*\d{1,2})$/i.exec(q);
     if (gate) return all.filter((p) => p.cat === "gate" && p.name.toLowerCase().replace(/\s/g, "").endsWith(gate[2].replace(/\s/g, "")));
     const cat = MAP_CATS.find((c) => c[0].startsWith(q) || c[1].toLowerCase().includes(q) || T(c[1]).toLowerCase().includes(q));
     return all.filter((p) => (cat && p.cat === cat[0]) || p.name.toLowerCase().includes(q));
   }
 
-  // The drawing: metres east/south of the station, so distances on screen are real.
+  // --- the slick map: MapLibre drawing the station's offline vector tiles (streets, buildings, names) ------
+  // Everything it needs is on the phone or comes from the station: the engine and fonts ship with PHANTOM,
+  // the tiles (a few MB) are fetched once from the station over Wi-Fi Direct and kept.
+  const VENDOR = new URL("./vendor/", import.meta.url).href;
+  let engine = null, ml = null, mlFor = null, hereMarker = null, tilesAdded = new Set(), pm = null;
+  function loadEngine() {
+    return engine ||= (async () => {
+      const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: VENDOR + "maplibre-gl.css" });
+      document.head.append(link);
+      for (const f of ["maplibre-gl.js", "pmtiles.js", "basemaps.js"]) {
+        await new Promise((ok, no) => document.head.append(Object.assign(document.createElement("script"), { src: VENDOR + f, onload: ok, onerror: no })));
+      }
+      return !!(window.maplibregl && window.pmtiles && window.basemaps);
+    })().catch(() => false);
+  }
+  async function tilesFor(id) {
+    if (tilesAdded.has(id)) return true;
+    const buf = await transport.mapTiles?.(id).catch(() => null);
+    if (!buf || buf.byteLength < 100) return false;
+    if (!pm) { pm = new pmtiles.Protocol(); maplibregl.addProtocol("pmtiles", pm.tile); }
+    pm.add(new pmtiles.PMTiles({ getKey: () => id, getBytes: async (offset, length) => ({ data: buf.slice(offset, offset + length) }) }));
+    tilesAdded.add(id);
+    return true;
+  }
+  async function startSlickMap() {
+    const box = $("#map-box"), id = mapId;
+    if (!box || !transport.mapTiles || !(await loadEngine()) || !(await tilesFor(id)) || view !== "map" || id !== mapId) return;
+    if (ml) { ml.remove(); ml = null; }
+    const lang = /^(en|fr|es|pt|de|it|tr|vi|ar|ru)$/.test(mapLang()) ? mapLang() : "en";
+    const base = basemaps.layers("protomaps", basemaps.namedFlavor("dark"), { lang })
+      .filter((l) => !(l.layout && l.layout["icon-image"]));   // no icon sprites offline: our own markers instead
+    box.querySelector("svg")?.remove();
+    box.classList.add("slick");
+    const h = herePos();
+    ml = new maplibregl.Map({ container: box, attributionControl: { compact: true },
+      style: { version: 8, glyphs: VENDOR + "fonts/{fontstack}/{range}.pbf",
+        sources: { protomaps: { type: "vector", url: `pmtiles://${id}`, attribution: "© OpenStreetMap contributors · Protomaps" } }, layers: base },
+      center: [h.lon, h.lat], zoom: 15.5, maxZoom: 19.5, dragRotate: true,
+      // Font folders have no spaces ("Noto-Sans-Regular"): Android's in-app file server and plain hosts read them reliably.
+      transformRequest: (url, type) => (type === "Glyphs" ? { url: url.replace(/%20|\s/g, "-") } : undefined) });
+    mlFor = id;
+    ml.on("load", () => {
+      ml.addSource("ph-route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      ml.addSource("ph-places", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      ml.addLayer({ id: "ph-route", type: "line", source: "ph-route", paint: { "line-color": "#fbbf24", "line-width": 4, "line-dasharray": [1.5, 1.2] } });
+      ml.addLayer({ id: "ph-dots", type: "circle", source: "ph-places", paint: {
+        "circle-radius": ["case", ["get", "pick"], 10, 7], "circle-color": ["case", ["get", "pick"], "#fbbf24", "#34d399"],
+        "circle-stroke-color": "#04130c", "circle-stroke-width": 2 } });
+      ml.addLayer({ id: "ph-labels", type: "symbol", source: "ph-places", layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Medium"],
+        "text-size": 13, "text-offset": [0, 1.3], "text-anchor": "top", "text-optional": true },
+        paint: { "text-color": ["case", ["get", "pick"], "#fbbf24", "#e9f2ec"], "text-halo-color": "#04130c", "text-halo-width": 1.6 } });
+      ml.on("click", "ph-dots", (e) => { const i = e.features?.[0]?.properties?.i; if (i !== undefined) pickPlace(matches()[i]); });
+      const el = document.createElement("div"); el.className = "ml-here"; el.innerHTML = `<i></i><span>${esc(T("You are here"))}</span>`;
+      hereMarker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([h.lon, h.lat]).addTo(ml);
+      listMap(true);
+    });
+  }
+  function updateHere() {
+    const h = herePos();
+    if (hereMarker) hereMarker.setLngLat([h.lon, h.lat]);
+    const live = $("#map-live");
+    if (live) live.textContent = onThisMap(gps) ? `📍 ${T("Live GPS")} · ±${Math.round(gps.acc)} m` : `📍 ${T("At the station")}`;
+    if (ml?.getSource("ph-route") && mapPick) ml.getSource("ph-route").setData(routeOf(mapPick));
+  }
+  const routeOf = (p) => { const h = herePos();
+    return { type: "Feature", geometry: { type: "LineString", coordinates: [[h.lon, h.lat], [p.lon, p.lat]] } }; };
+  function slickOverlay(refit, near) {
+    if (!ml?.getSource("ph-places")) return false;
+    const list = matches();
+    ml.getSource("ph-places").setData({ type: "FeatureCollection", features: list.map((p, i) => ({ type: "Feature",
+      geometry: { type: "Point", coordinates: [p.lon, p.lat] }, properties: { i, name: placeName(p), pick: p === mapPick } })) });
+    ml.getSource("ph-route").setData(mapPick ? routeOf(mapPick) : { type: "FeatureCollection", features: [] });
+    if (refit) {
+      const pts = [herePos(), ...(mapPick ? [mapPick] : near.map((n) => n.p))];
+      const lons = pts.map((p) => p.lon), lats = pts.map((p) => p.lat);
+      ml.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, maxZoom: 18, duration: 700 });
+    }
+    updateHere();
+    return true;
+  }
+  function pickPlace(p) {
+    if (!p) return;
+    mapPick = p;
+    if (ml) listMap(true); else { fitView([mapData.here, p]); listMap(false); }
+  }
+
+  // --- the simple map (fallback when the slick one can't start): our own drawing, metres from the station ---
   const toXY = (p) => [(p.lon - mapData.here.lon) * 111320 * Math.cos(mapData.here.lat * RAD), (mapData.here.lat - p.lat) * 110540];
   function fitView(points) {
     const xy = points.map(toXY), xs = xy.map((v) => v[0]), ys = xy.map((v) => v[1]);
@@ -874,46 +982,49 @@ export function startChat(transport) {
   }
   function drawMap() {
     const svg = $("#map-svg");
-    if (!svg || !mapData) return;
+    if (!svg || !mapData || !mapView) return;
     const box = svg.getBoundingClientRect(), h = mapView.w * (box.height / Math.max(1, box.width));
     svg.setAttribute("viewBox", `${mapView.cx - mapView.w / 2} ${mapView.cy - h / 2} ${mapView.w} ${h}`);
-    const r = mapView.w / 90, list = matches(), pick = mapPick;
+    const r = mapView.w / 90, list = matches(), pick = mapPick, [hx, hy] = toXY(herePos());
     const poly = (o) => `<polygon class="${o.kind}" points="${o.pts.map((p) => toXY({ lat: p[0], lon: p[1] }).map((v) => v.toFixed(1)).join(",")).join(" ")}"/>`;
-    const near = [...list].sort((a, b) => metres(mapData.here, a) - metres(mapData.here, b)).slice(0, 5);
+    const near = [...list].sort((a, b) => metres(herePos(), a) - metres(herePos(), b)).slice(0, 5);
     const label = (p, cls) => { const [x, y] = toXY(p);
       return `<text class="${cls}" x="${x.toFixed(1)}" y="${(y - r * 1.7).toFixed(1)}" font-size="${(r * 2.1).toFixed(1)}">${esc(placeName(p))}</text>`; };
     const dot = (p) => { const [x, y] = toXY(p), on = list.includes(p);
       return `<circle class="pt ${p.cat}${on ? " on" : ""}${p === pick ? " pick" : ""}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(on ? r : r * 0.45).toFixed(1)}"/>`; };
-    const line = pick ? (() => { const [x, y] = toXY(pick); return `<line class="route" x1="0" y1="0" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke-width="${(r * 0.5).toFixed(1)}" stroke-dasharray="${r * 1.5} ${r}"/>`; })() : "";
+    const line = pick ? (() => { const [x, y] = toXY(pick); return `<line class="route" x1="${hx}" y1="${hy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke-width="${(r * 0.5).toFixed(1)}" stroke-dasharray="${r * 1.5} ${r}"/>`; })() : "";
     // Labels never pile up: one is left out when it would overlap "You are here", the picked place, or another.
-    const taken = [[0, r * 3, 9e9]];
+    const taken = [[hx, hy + r * 3, 9e9]];
     const fits = (p) => { const [x, y] = toXY(p), w = placeName(p).length * r * 1.2;
       if (taken.some(([tx, ty, tw]) => Math.abs(tx - x) < (Math.min(tw, 9e3) + w) / 2 + r && Math.abs(ty - y) < r * 3)) return false;
       taken.push([x, y, w]); return true; };
     if (pick) fits(pick);
     const shownLabels = near.filter((p) => p !== pick && fits(p));
-    svg.innerHTML = mapData.outlines.map(poly).join("") + line +
+    svg.innerHTML = (mapData.outlines || []).map(poly).join("") + line +
       mapData.places.filter((p) => !list.includes(p)).map(dot).join("") + list.map(dot).join("") +
       shownLabels.map((p) => label(p, "lbl")).join("") + (pick ? label(pick, "lbl pick") : "") +
-      `<circle class="here-halo" cx="0" cy="0" r="${(r * 2.6).toFixed(1)}"/><circle class="here" cx="0" cy="0" r="${(r * 1.1).toFixed(1)}"/>` +
-      `<text class="lbl here-lbl" x="0" y="${(r * 4.2).toFixed(1)}" font-size="${(r * 2.3).toFixed(1)}">${esc(T("You are here"))}</text>`;
+      `<circle class="here-halo" cx="${hx}" cy="${hy}" r="${(r * 2.6).toFixed(1)}"/><circle class="here" cx="${hx}" cy="${hy}" r="${(r * 1.1).toFixed(1)}"/>` +
+      `<text class="lbl here-lbl" x="${hx}" y="${(hy + r * 4.2).toFixed(1)}" font-size="${(r * 2.3).toFixed(1)}">${esc(T("You are here"))}</text>`;
   }
 
   function renderMap(redraw) {
-    if (view !== "map") return;
+    if (view !== "map") { stopGps(); return; }
     const page = $("#page");
     if (!mapData) {
       page.innerHTML = `<div class="map-empty">${icon("map")}<p>${esc(transport.map ? T("Loading the station's map…") : T("This station has no map."))}</p></div>`;
       loadMap(); return;
     }
+    startGps();
     if (!mapWords && mapLang() !== "en") translateMapWords();
-    if (!page.querySelector("#map-ui") || redraw) {
+    if (!page.querySelector("#map-ui") || redraw || mlFor !== mapId && ml) {
+      if (ml) { ml.remove(); ml = null; mlFor = null; hereMarker = null; }
+      const switcher = mapList?.length > 1 ? `<select id="map-pick" class="map-switch">${mapList.map((m) =>
+        `<option value="${esc(m.id)}"${m.id === mapId ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select>` : `<b>${esc(mapData.name)}</b>`;
       page.innerHTML = `<div id="map-ui" class="map">` +
-        `<div class="map-head"><b>${esc(mapData.name)}</b><span>${esc(T("You are here"))}: ${esc(mapData.here.label || "")}</span></div>` +
+        `<div class="map-head">${switcher}<span id="map-live">📍 ${esc(T("At the station"))}</span></div>` +
         `<input id="map-q" class="map-q" type="search" autocomplete="off" placeholder="${esc(T("Search: gate C15, pharmacy, toilets…"))}">` +
-        `<div class="map-cats" id="map-cats">${MAP_CATS.filter((c) => mapData.places.some((p) => p.cat === c[0])).map((c) =>
-          `<button type="button" data-cat="${c[0]}">${c[2]} ${esc(T(c[1]))}</button>`).join("")}</div>` +
-        `<div class="map-box"><svg id="map-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>` +
+        `<div class="map-cats" id="map-cats">${cats().map((c) => `<button type="button" data-cat="${c[0]}">${c[2]} ${esc(T(c[1]))}</button>`).join("")}</div>` +
+        `<div class="map-box" id="map-box"><svg id="map-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>` +
         `<div class="map-zoom"><button type="button" data-z="in" aria-label="Zoom in">${icon("plus")}</button>` +
         `<button type="button" data-z="out" aria-label="Zoom out">${icon("minus")}</button>` +
         `<button type="button" data-z="home" aria-label="You are here">${icon("target")}</button></div></div>` +
@@ -922,41 +1033,57 @@ export function startChat(transport) {
       const q = page.querySelector("#map-q");
       q.value = mapQuery;
       q.oninput = () => { mapQuery = q.value; mapPick = null; listMap(true); };
+      page.querySelector("#map-pick")?.addEventListener("change", (e) => {
+        mapId = e.target.value; mapData = store.get(`phantom-map-${mapId}`, null); mapPick = null; mapQuery = ""; mapCat = null; mapView = null;
+        store.set("phantom-map-id", mapId); if (mapData) renderMap(true); else { mapData = null; renderMap(true); }
+      });
       page.querySelector("#map-cats").onclick = (e) => {
         const b = e.target.closest("button[data-cat]"); if (!b) return;
         mapCat = b.dataset.cat; mapQuery = ""; q.value = ""; mapPick = null; listMap(true);
       };
       page.querySelector(".map-zoom").onclick = (e) => {
         const b = e.target.closest("button[data-z]"); if (!b) return;
-        if (b.dataset.z === "home") { mapView = { cx: 0, cy: 0, w: 400 }; mapPick = null; }
+        const h = herePos();
+        if (ml) {
+          if (b.dataset.z === "home") { mapPick = null; ml.easeTo({ center: [h.lon, h.lat], zoom: 17, bearing: 0 }); listMap(false); }
+          else ml.zoomTo(ml.getZoom() + (b.dataset.z === "in" ? 1 : -1));
+          return;
+        }
+        if (b.dataset.z === "home") { const [x, y] = toXY(h); mapView = { cx: x, cy: y, w: 400 }; mapPick = null; }
         else mapView.w *= b.dataset.z === "in" ? 0.6 : 1.6;
         drawMap();
       };
       page.querySelector("#map-list").onclick = (e) => {
-        const b = e.target.closest("button[data-i]"); if (!b) return;
-        mapPick = matches()[+b.dataset.i]; fitView([mapData.here, mapPick]); drawMap(); listMap(false);
+        const b = e.target.closest("button[data-i]"); if (b) pickPlace(matches()[+b.dataset.i]);
       };
       panAndZoom(page.querySelector("#map-svg"));
-      if (!mapView) fitView([mapData.here, ...mapData.places.filter((p) => p.cat === "gate")]);
+      if (!mapView) fitView([mapData.here, ...(mapData.places.filter((p) => p.cat === "gate").length ? mapData.places.filter((p) => p.cat === "gate") : mapData.places)]);
+      startSlickMap();   // the slick map replaces the simple one when the engine and the station's tiles are ready
     }
     listMap(false);
     requestAnimationFrame(drawMap);
   }
 
   function listMap(refit) {
-    const list = matches();
-    for (const b of document.querySelectorAll("#map-cats button")) b.classList.toggle("on", !mapQuery && b.dataset.cat === mapCat);
-    const near = list.map((p, i) => ({ p, i, d: metres(mapData.here, p) })).sort((a, b) => a.d - b.d).slice(0, 6);
-    $("#map-list").innerHTML = near.length ? `<small>${esc(T("Nearest"))}</small>` + near.map(({ p, i }) =>
-      `<button type="button" class="map-row${p === mapPick ? " on" : ""}" data-i="${i}"><span class="map-ic">${MAP_CATS.find((c) => c[0] === p.cat)?.[2] || "📍"}</span>` +
+    const list = matches(), here = herePos(), cur = mapCat || cats()[0]?.[0];
+    for (const b of document.querySelectorAll("#map-cats button")) b.classList.toggle("on", !mapQuery && b.dataset.cat === cur);
+    const near = list.map((p, i) => ({ p, i, d: metres(here, p) })).sort((a, b) => a.d - b.d).slice(0, 6);
+    const el = $("#map-list");
+    if (!el) return;
+    el.innerHTML = near.length ? `<small>${esc(T("Nearest"))}</small>` + near.map(({ p, i }) =>
+      `<button type="button" class="map-row${p === mapPick ? " on" : ""}" data-i="${i}"><span class="map-ic">${catOf(p.cat)?.[2] || "📍"}</span>` +
       `<span class="t"><b>${esc(placeName(p))}</b><span class="sub">${esc(howFar(p))}${p.level ? ` · ${esc(T("level"))} ${esc(p.level)}` : ""}` +
       `${areaOf(p) ? ` · ${esc(areaOf(p))}` : ""}${p.hours ? ` · ${esc(p.hours)}` : ""}</span></span></button>`).join("")
       : `<p class="side-empty">${esc(T("No match. Try a gate number like C15, or tap a button above."))}</p>`;
-    if (refit && near.length) { mapPick = near.length === 1 ? near[0].p : null; fitView([mapData.here, ...near.map((n) => n.p)]); }
+    if (refit && near.length && near.length === 1 && !mapPick) mapPick = near[0].p;
+    if (slickOverlay(refit, near)) return;
+    if (refit && near.length) fitView([here, ...(mapPick ? [mapPick] : near.map((n) => n.p))]);
+    updateHere();
     drawMap();
   }
 
-  function panAndZoom(svg) {   // drag to move, pinch or wheel to zoom
+  function panAndZoom(svg) {   // drag to move, pinch or wheel to zoom (the simple map)
+    if (!svg) return;
     const pts = new Map();
     let start = null;
     const scale = () => mapView.w / Math.max(1, svg.getBoundingClientRect().width);
@@ -976,7 +1103,7 @@ export function startChat(transport) {
     svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
     svg.addEventListener("wheel", (e) => { e.preventDefault(); mapView.w = Math.min(6000, Math.max(60, mapView.w * (e.deltaY > 0 ? 1.2 : 0.83))); drawMap(); }, { passive: false });
   }
-  addEventListener("resize", () => { if (view === "map") drawMap(); });
+  addEventListener("resize", () => { if (view === "map") { drawMap(); ml?.resize(); } });
 
   // --- asking -------------------------------------------------------------------------------------
   const photoSends = new Map();   // item -> full photo base64, memory only: the full photo never touches localStorage
