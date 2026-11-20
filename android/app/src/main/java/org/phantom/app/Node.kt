@@ -42,7 +42,13 @@ class Node private constructor(private val ctx: Context) {
     @Volatile private var centralHops = Radio.UNKNOWN_HOPS
     @Volatile private var centralAt = 0L
 
-    private val io = Executors.newFixedThreadPool(5)
+    // The four background loops (path, inbox, juggle, mesh) each own a thread for good.
+    private val loops = Executors.newFixedThreadPool(4)
+    // Everything else (fetching answers, sending, photos) has its own workers: up to 8 at once, the rest wait
+    // in line. They used to share one pool of 5 with the loops, which left a single worker for every answer,
+    // so answers came back one by one, each waiting up to 2 minutes for the one before.
+    private val io = java.util.concurrent.ThreadPoolExecutor(8, 8, 30, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
     private val main = Handler(Looper.getMainLooper())
     private val polling = ConcurrentHashMap.newKeySet<String>()
     private val attempted = ConcurrentHashMap.newKeySet<String>()
@@ -81,10 +87,10 @@ class Node private constructor(private val ctx: Context) {
         radio.log("PHANTOM engine started")
         radio.start(myHops)
         wifiDirect.start()
-        io.execute { loop("path", 2500) { tick() } }
-        io.execute { loop("inbox", 0) { listen() } }
-        io.execute { loop("juggle", 1500) { juggle() } }   // check for questions to help with every 1.5 s
-        io.execute { loop("mesh", 4000) { meshRound() } }
+        loops.execute { loop("path", 2500) { tick() } }
+        loops.execute { loop("inbox", 0) { listen() } }
+        loops.execute { loop("juggle", 1500) { juggle() } }   // check for questions to help with every 1.5 s
+        loops.execute { loop("mesh", 4000) { meshRound() } }
     }
 
     private fun loop(name: String, pauseMs: Long, body: () -> Unit) {
@@ -218,7 +224,7 @@ class Node private constructor(private val ctx: Context) {
     fun askPhoto(text: String, jpegB64: String): String {
         val id = "photo-" + java.util.UUID.randomUUID()
         val p = PhotoAsk(text); photos[id] = p
-        Thread {
+        io.execute {
             val client = "app-" + identity.id.filter { it.isLetterOrDigit() }.take(30)
             val job = try { link.guestAsk(client, text, jpegB64) }
                       catch (e: Exception) { radio.log("photo to station: ${e.message}"); null }
@@ -242,7 +248,7 @@ class Node private constructor(private val ctx: Context) {
                 if (job == null) Thread.sleep(3000)
             }
             changed()
-        }.start()
+        }
         return id
     }
 

@@ -272,7 +272,9 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
     /** Ask every address on this phone's local networks whether it is a PHANTOM gateway. ~1-2 s. */
     private fun scanLocalNetwork(): String? {
         val prefixes = java.net.NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback }
+            // Wi-Fi interfaces only. A mobile network also has private addresses (10.x), and scanning 254 of them
+            // over mobile data every 15 s found nothing and wasted the phone's data and threads.
+            .filter { it.isUp && !it.isLoopback && WIFI_IF.any { p -> it.name.startsWith(p) } }
             .flatMap { it.inetAddresses.toList() }
             .filterIsInstance<java.net.Inet4Address>().filter { it.isSiteLocalAddress }
             .map { it.hostAddress!!.substringBeforeLast('.') }.distinct()
@@ -293,6 +295,7 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
     }
 
     companion object {
+        private val WIFI_IF = listOf("wlan", "swlan", "p2p", "ap", "eth")   // Wi-Fi, Wi-Fi Direct, hotspot, emulators
         // USB-forwarded gateway, Android Studio emulator host, Nox emulator host
         val CANDIDATES = listOf("http://192.168.137.1:8080",   // a Windows station on its own Wi-Fi Direct link
             "http://127.0.0.1:8080", "http://10.0.2.2:8080", "http://172.16.102.2:8080")

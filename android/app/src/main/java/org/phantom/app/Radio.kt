@@ -68,7 +68,13 @@ class Radio(
     private val manager = ctx.getSystemService(BluetoothManager::class.java)
     private var server: BluetoothGattServer? = null
     private lateinit var up: BluetoothGattCharacteristic
-    private val work = Executors.newCachedThreadPool()
+    // Bluetooth sends one message at a time, so its work waits in line on at most 4 threads. This used to be an
+    // unlimited pool: on a slow link every waiting message got its own thread, until Android refused to make
+    // more and PHANTOM crashed (OutOfMemoryError: pthread_create). Past 64 waiting, the oldest is dropped;
+    // whoever sent it times out and tries again.
+    private val work = java.util.concurrent.ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue(64), java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy())
+        .apply { allowCoreThreadTimeOut(true) }
     private val nextId = AtomicInteger(1)
 
     @Volatile var status = "off"; private set

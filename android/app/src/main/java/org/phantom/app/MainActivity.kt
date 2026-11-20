@@ -130,6 +130,24 @@ class MainActivity : Activity() {
     }
 
     private var askedWifiPermission = false
+    private var askedWifiOn = false
+
+    /**
+     * Wi-Fi Direct needs the phone's Wi-Fi switched on (on, not connected to anything). With it off, PHANTOM
+     * can only use Bluetooth, which is far slower. Apps can't switch Wi-Fi on themselves since Android 10, so
+     * show Android's small Wi-Fi panel once per launch: one tap and it's on.
+     */
+    private fun askWifiOn() {
+        if (askedWifiOn) return
+        val wm = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java) ?: return
+        if (wm.isWifiEnabled) return
+        askedWifiOn = true
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.widget.Toast.makeText(this, "Turn on Wi-Fi so PHANTOM can reach the station fast. No network needed.",
+                android.widget.Toast.LENGTH_LONG).show()
+            runCatching { startActivity(Intent(android.provider.Settings.Panel.ACTION_WIFI)) }
+        } else @Suppress("DEPRECATION") runCatching { wm.isWifiEnabled = true }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -139,7 +157,10 @@ class MainActivity : Activity() {
             askedWifiPermission = true
             requestPermissions(arrayOf(if (Build.VERSION.SDK_INT >= 33) "android.permission.NEARBY_WIFI_DEVICES"
                                        else "android.permission.ACCESS_FINE_LOCATION"), 1)
-        } else node.wifiDirect.linkNow()   // on screen: link to a station's Wi-Fi now (Android asks "Connect?" once, ever)
+        } else {
+            askWifiOn()
+            node.wifiDirect.linkNow()   // on screen: link to a station's Wi-Fi now (Android asks "Connect?" once, ever)
+        }
         node.listener = { web.evaluateJavascript("window.phantomChanged && window.phantomChanged()", null) }
     }
     override fun onPause() { node.listener = null; super.onPause() }
