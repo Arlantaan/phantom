@@ -75,7 +75,10 @@ chat = startChat({
         `<p class="lead" style="margin:4px 0 10px">Keep PHANTOM on this device. It opens and answers with no internet.</p>` +
         `<button class="btn primary" id="install">${icon("down")}Install</button></div></div>` : "") +
       `<div class="how"><div>${icon("lock")}<span>Your questions and photos stay on this device when local AI answers.</span></div>` +
-      `<div>${icon("relay")}<span>At airports, stations and travel points, a PHANTOM station shares its local AI with every phone nearby, with no SIM or data needed.</span></div></div>`;
+      `<div>${icon("relay")}<span>At airports, stations and travel points, a PHANTOM station shares its local AI with every phone nearby, with no SIM or data needed.</span></div></div>` +
+      `<div class="station" style="margin-top:10px"><span class="ic">${icon("relay")}</span><div><b>Run your own station</b>` +
+      `<p class="lead" style="margin:4px 0 10px">A laptop with Chrome becomes a PHANTOM station: it shares its local AI with phones that have no SIM and no data, over Wi-Fi Direct or Bluetooth. The code and setup are on GitHub.</p>` +
+      `<a class="btn" href="https://github.com/Arlantaan/phantom" target="_blank" rel="noopener">Open on GitHub</a></div></div>`;
     el.querySelector("#install")?.addEventListener("click", async () => { await installPrompt?.prompt(); installPrompt = null; chat?.refresh(); });
   },
 });

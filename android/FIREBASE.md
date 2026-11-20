@@ -1,8 +1,11 @@
-# Firebase (not used by the phone app yet)
+# Firebase in the phone app
 
-The phone app talks only to a PHANTOM gateway, so it does not need Firebase today. If a phone with
-data should later call Firebase AI Logic itself, initialise it in code (no google-services.json needed):
+The phone asks a PHANTOM station first, always. Only when no station can be reached (or a station hasn't
+answered a photo in 2 minutes), and only when the phone has its own internet, does it call Gemini through
+Firebase AI Logic itself (`Ai.kt`).
 
-- Project ID: phantom-251cd
-- Android App ID: 1:418469259473:android:18f1e41b9766258d15fdf0
-- API key: the project's web API key (see phantom_node/static/firebase-config.js)
+- It calls the Firebase AI Logic endpoint directly over HTTPS. The Firebase Android SDK timed out on our test phones.
+- Every call carries a **limited-use App Check token** (`AppCheck.kt`), exchanged from a debug token registered in
+  the Firebase console. Put that token in `android/local.properties` as `phantom.appcheckDebugToken=…`
+  (git-ignored, never committed).
+- Project ID: phantom-251cd. The web API key is in `phantom_node/static/firebase-config.js`.

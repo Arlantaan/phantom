@@ -12,3 +12,4 @@ data2/
 .firebase/
 *.log
 firebase-debug*.log
+data-demo-*/

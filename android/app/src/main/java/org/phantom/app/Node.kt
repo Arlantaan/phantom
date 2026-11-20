@@ -98,12 +98,17 @@ class Node private constructor(private val ctx: Context) {
 
     @Volatile private var lastWifiReport = ""
     @Volatile private var lastWifiReportAt = 0L
-    /** Tell the station how this phone's Wi-Fi Direct is doing (when it changed, at most every 30 s). */
+    /**
+     * Tell the station how this phone's Wi-Fi Direct is doing: only when something really changed, and at
+     * most every 5 minutes. The attempt counter is left out of the comparison: it grows on every try, so
+     * comparing it made every report look new and flooded the station's ledger.
+     */
     private fun reportWifi() {
         val d = wifiDirect.diag()
+        val key = d.replace(Regex("tries=\\d+ "), "")
         val now = System.currentTimeMillis()
-        if (d == lastWifiReport || now - lastWifiReportAt < 30_000) return
-        lastWifiReport = d; lastWifiReportAt = now
+        if (key == lastWifiReport || now - lastWifiReportAt < 300_000) return
+        lastWifiReport = key; lastWifiReportAt = now
         link.report(identity.id, "wifi-direct (app ${BuildConfig.VERSION_NAME}): $d")
     }
 

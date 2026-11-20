@@ -4,32 +4,69 @@
 
 **Share AI like you share Wi-Fi. Everyone deserves to know.**
 
-PHANTOM lets one device with local AI share it with everyone nearby: phones with no SIM, no mobile data and
-no AI of their own. A PHANTOM station runs Gemini Nano locally through **Firebase AI Logic hybrid inference**
-(local AI first, Gemini in the cloud only as the fallback). Phones link to it by themselves over Wi-Fi Direct or
-Bluetooth, with no internet needed, and ask by text, voice or photo, in their own language.
+A traveller lands at an airport. They have no local SIM and no data, they don't speak English, and the airport
+Wi-Fi is down. Their phone has no AI of its own. PHANTOM still gives them an answer in their own language,
+spoken out loud.
 
-Built for the #BuildHybridAI hackathon.
+One device with local AI becomes a **PHANTOM station** and shares that AI with every phone nearby. Phones link to
+it by themselves over **Wi-Fi Direct** (or Bluetooth), with no internet, no password and no sign-up. The station
+answers with **Gemini Nano on its own machine** through **Firebase AI Logic hybrid inference**: local AI first,
+Gemini in the cloud only as the fallback.
 
-## What it does
+Built for the **#BuildHybridAI** hackathon.
 
-- **Local AI first, cloud as the fallback**, everywhere: answers say honestly whether they came from on-device AI or the cloud.
-- **Phones with no SIM or data** reach a station over **Wi-Fi Direct** (linked automatically) or **Bluetooth**; the fastest path is chosen.
-- **Photos, voice and a hands-free Translator** (speak English, PHANTOM says it in Chinese, and back).
-- **Chrome's built-in AI**: Translator, Language Detector, Summarizer, plus write / simplify / proofread through Gemini Nano.
-- **Answers stream** word by word; repeated questions are answered once and shared.
-- **Trust**: answers are signed by the station, Firebase **App Check** (with replay protection) guards every cloud call,
-  settings come from **Remote Config**.
+- **Try it in your browser:** https://phantom-251cd.web.app (your own Chrome is the station: Nano first, then the cloud)
+- **See the whole system:** [interactive architecture diagram](docs/architecture.html)
+
+## How it works
+
+<p align="center"><img src="docs/architecture.png" alt="PHANTOM architecture: phones reach the station over Wi-Fi Direct or Bluetooth; the station answers with Gemini Nano first and Firebase AI Logic in the cloud only as a fallback" width="900"></p>
+
+1. **The phone asks.** The PHANTOM Android app takes a question by voice, text or photo.
+2. **The phone links to the station by itself.** It tries the fastest path that works: the station's
+   Wi-Fi Direct link first, then an ordinary Wi-Fi network, then Bluetooth. No network to pick and no password
+   to type. Mobile data never lets a phone skip the station: local first, always.
+3. **The station queues the question.** A small Python server holds the queue, signs everything into a
+   tamper-evident ledger, and answers repeated questions once.
+4. **Chrome answers it.** The station's console runs the Firebase AI Logic Web SDK in `PREFER_ON_DEVICE` mode:
+   Gemini Nano on the laptop answers, offline. Only when Nano can't answer does Gemini in the cloud step in.
+5. **The answer streams back** word by word, and the phone reads it aloud in the traveller's language.
+
+A laptop is the demo station. In a real airport, the station at the information desk would be a proper server
+with a GPU.
+
+## Features
+
+- **Local first, cloud as the fallback**, everywhere. Every answer says honestly whether it came from on-device AI or the cloud.
+- **Phones with no SIM and no data** get the same AI over Wi-Fi Direct (linked automatically) or Bluetooth.
+- **Voice in and out**, and a **hands-free Translator**: the traveller speaks their language, PHANTOM says it in the staff's language, and back.
+- **Photos**: point the camera at a sign, a ticket or a label and ask about it. Gemini Nano reads it on the station.
+- **Chrome's built-in AI, offline**: Translator, Language Detector and Summarizer, plus write / simplify / proofread through Gemini Nano. **Prepare for offline** downloads every model and 14 languages (to and from English) in advance.
+- **Streaming answers** and **shared answers**: a question many people ask is answered once.
+- **Stations help each other**: two stations sync questions and answers, and a phone with mobile data can answer for others when no station can.
+
+## Firebase
+
+| Product | How PHANTOM uses it |
+|---|---|
+| **Firebase AI Logic (hybrid inference)** | The station and the hosted app use `PREFER_ON_DEVICE`: Gemini Nano first, Gemini in the cloud as the fallback ([`ai.js`](phantom_node/static/ai.js)). `ONLY_ON_DEVICE` keeps the station offline when its uplink is switched off. |
+| **App Check** | Guards every cloud call, with replay protection and single-use tokens. reCAPTCHA Enterprise on the hosted site, a registered debug token on stations and in the app. |
+| **Remote Config** | The cloud model and the answer rules for text and photos ([`remoteconfig.template.json`](remoteconfig.template.json)). |
+| **Hosting** | The hosted version for anyone to try. |
 
 ## Parts
 
 | Folder | What it is |
 |---|---|
-| `phantom_node/` | The station: a Python (FastAPI) server, its console and the shared chat (`static/`), Wi-Fi Direct and Bluetooth bridges |
-| `android/` | The PHANTOM Android app (Kotlin): the shared chat, Wi-Fi Direct / Bluetooth links, voice, photos |
-| `tests/` | Automated tests (`pytest`) |
+| [`phantom_node/`](phantom_node) | The station: a Python (FastAPI) server, the station console and shared chat (`static/`), and the Wi-Fi Direct and Bluetooth bridges |
+| [`android/`](android) | The PHANTOM Android app (Kotlin): the shared chat, Wi-Fi Direct and Bluetooth links, voice, camera |
+| [`tests/`](tests) | Automated tests (`pytest`) |
+| [`docs/`](docs) | Logo and architecture diagram |
 
-## Run a station (Windows, Chrome)
+## Run your own station
+
+You need Windows 10 or 11, Python 3.12+, and Google Chrome on a machine that can run Gemini Nano
+(see [Chrome's built-in AI requirements](https://developer.chrome.com/docs/ai/get-started)).
 
 ```
 python -m venv .venv
@@ -37,9 +74,28 @@ python -m venv .venv
 start-phantom.bat
 ```
 
-Then open http://localhost:8080 in Google Chrome and click **Prepare for offline** once while online.
+`start-phantom.bat` opens the station server, a second station it syncs with, the Bluetooth bridge and the
+Wi-Fi Direct link, each in its own window, then opens the console at http://localhost:8080.
 
-More documentation is on the way.
+1. While online, click **Prepare for offline** in the console until it shows **Ready offline ✓** (Chrome allows one language pack per click).
+2. Cloud answers need an App Check debug token: register one in the Firebase console and put it in
+   `phantom_node/static/appcheck-debug.local.js` as `export const APP_CHECK_DEBUG_TOKEN = "…";` (git-ignored).
+   Without it, the station still answers with local AI.
+3. `start-phantom.bat demo` starts a clean station with empty data, which is useful for a demo. Your earlier data is left untouched.
+
+**Phones:** build the app from `android/` (Android Studio, or `gradlew assembleDebug`). For the app's own cloud
+fallback, add `phantom.appcheckDebugToken=…` to `android/local.properties`. Open the app near the station and
+it links by itself. Phones without the app can open the station's page from the QR code under **Phones join**.
+
+**Tests:** `.venv\Scripts\python -m pytest`
+
+## Honest limits
+
+- **Gemini Nano needs a capable machine.** Most phones can't run it, which is exactly why phones borrow a station's AI.
+- **The station's AI runs in a Chrome tab**, so the console tab has to stay open.
+- **The Android app calls the Firebase AI endpoint directly over HTTPS**, with an App Check token, instead of using the Firebase Android SDK, which timed out on our test phones.
+- **No accounts, by design**: a traveller in trouble shouldn't have to sign up. Each phone makes its own signing key, and every message is signed, so it can't be forged or replayed. That proves the same device, not a person's identity.
+- **Before a real deployment**, still to do: encryption between phone and station (today the Wi-Fi Direct link is encrypted by WPA2, but the HTTP on top of it is not), rate limits per device, automatic deletion of questions and photos, and a privacy notice.
 
 ## License
 
