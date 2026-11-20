@@ -10,6 +10,6 @@ export const firebaseConfig = {
 
 // App Check. reCAPTCHA Enterprise (Fraud Defense) site key, used by the hosted site. Not a secret. A PHANTOM station
 // with appcheck-debug.local.js uses its registered debug token instead (allowed by the hackathon rules).
-export const APP_CHECK_SITE_KEY = "6LeyiCUuAAAAAAhlimhheMX_4WRRWxMNGQVHAAzx";
+export const APP_CHECK_SITE_KEY = "6LcsPyouAAAAADsC-689-cDXqi4E2I0MiE4-xUE7";
 
 export const CLOUD_MODEL = "gemini-3.5-flash-lite";
