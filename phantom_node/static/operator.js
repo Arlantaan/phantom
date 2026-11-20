@@ -372,7 +372,7 @@ function renderConversations() {
       : `<span class="badge warn">waiting</span>`;
     return `<button data-who="${esc(j.who || j.device)}">${badge}<span class="t">${j.image ? "📷 " : ""}${esc(j.question)}</span>` +
       `<span class="who">${esc(whoLabel(j.who || j.device).split(" · ")[0])}</span><span class="when">${hhmm(j.received_ms)}</span></button>`;
-  }).join("") || `<p class="empty">No questions yet. Phones that join will show up here.</p>`;
+  }).join("") || `<p class="empty">No questions yet. Phones linked to this station show up here.</p>`;
 
   if (openConv === null) return;
   const c = list.find((x) => x.who === openConv) || { who: openConv, items: [], waiting: 0 };
@@ -397,25 +397,6 @@ for (const el of [$("#convs"), $("#recent")]) el.addEventListener("click", (e) =
 $("#new-test").addEventListener("click", () => openConversation(TEST));
 addEventListener("phantom-page", (e) => { if (e.detail !== "conv") { openConv = null; renderConversations(); } });
 
-function renderJoin(join) {
-  const link = $("#join-link");
-  if (!join) {
-    link.textContent = "This station is offline: no join link yet.";
-    $("#qr").innerHTML = "";
-    link.dataset.join = "";
-    return;
-  }
-  link.textContent = join;
-  if (link.dataset.join === join) return;   // the QR code is already drawn
-  link.dataset.join = join;
-  try {
-    const qr = globalThis.qrcode(0, "M");
-    qr.addData(join);
-    qr.make();
-    $("#qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
-  } catch { $("#qr").innerHTML = ""; }
-}
-
 async function refresh() {
   let s;
   try { s = await (await fetch("/node/state")).json(); } catch { return; }
@@ -428,7 +409,6 @@ async function refresh() {
   const total = (s.stats.on_device || 0) + (s.stats.cloud || 0) + (s.stats.shared || 0);
   $("#nav-waiting").textContent = s.stats.queued || "";
   $("#s-local-pct").textContent = total ? `${Math.round(100 * (s.stats.on_device || 0) / total)}%` : "";
-  renderJoin(s.join);
   jobsCache = s.jobs;
   renderConversations();
   $("#ledger-ok").textContent = s.ledger_ok ? "chain verified" : "CHAIN BROKEN";

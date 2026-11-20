@@ -308,11 +308,6 @@ def guest_ask(body: GuestAsk):
     return {"id": env["id"], "station": store.name}
 
 
-@app.get("/phone")
-def phone_page():
-    return FileResponse(STATIC / "phone.html", headers=NO_CACHE)
-
-
 @app.get("/v1/bundle")
 def bundle(since: int = 0):
     """What this node holds, for another PHANTOM node to carry onward."""
@@ -452,26 +447,10 @@ def set_auto(body: UplinkSwitch, request: Request):
     return node_auto
 
 
-def lan_ip() -> str | None:
-    """This machine's address on its own Wi-Fi, so phones know where to join. None when offline."""
-    import socket
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("10.255.255.255", 1))
-        ip = s.getsockname()[0]
-        s.close()
-        return None if ip.startswith("127.") else ip
-    except OSError:
-        return None
-
-
 @app.get("/node/state")
 def state(request: Request, since: int = 0):
     require_operator(request)
-    ip = lan_ip()
-    port = request.url.port or int(os.environ.get("PHANTOM_PORT", "8080"))
-    join = f"http://{ip}:{port}/phone" if ip else None
-    return {"node": store.node_id, "name": store.name, "uplink": node_uplink["on"], "auto": node_auto["on"], "join": join, "stats": store.stats(), "jobs": store.jobs(),
+    return {"node": store.node_id, "name": store.name, "uplink": node_uplink["on"], "auto": node_auto["on"], "stats": store.stats(), "jobs": store.jobs(),
             "ledger": store.ledger(since=since) if since else store.ledger_tail(), "ledger_ok": store.ledger_still_ok()}
 
 

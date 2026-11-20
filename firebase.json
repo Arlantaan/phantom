@@ -7,7 +7,6 @@
       "index.html",
       "operator.js",
       "device.js",
-      "phone.html",
       "**/*.md"
     ],
     "rewrites": [

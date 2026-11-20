@@ -85,7 +85,7 @@ Wi-Fi Direct link, each in its own window, then opens the console at http://loca
 
 **Phones:** build the app from `android/` (Android Studio, or `gradlew assembleDebug`). For the app's own cloud
 fallback, add `phantom.appcheckDebugToken=…` to `android/local.properties`. Open the app near the station and
-it links by itself. Phones without the app can open the station's page from the QR code under **Phones join**.
+it links by itself.
 
 **Tests:** `.venv\Scripts\python -m pytest`
 

@@ -357,8 +357,7 @@ def test_bluetooth_packets_never_exceed_512_bytes():
             assert len(c) <= min(mtu - 3, 512)
 
 
-def test_phone_without_app_asks_through_the_web_page(client):
-    assert client.get("/phone").status_code == 200
+def test_guest_ask_carries_a_question_to_the_station(client):
     r = client.post("/v1/guest/ask", json={"client": "pabc123456", "q": "How do I treat a burn?"})
     assert r.status_code == 201
     job_id = r.json()["id"]
