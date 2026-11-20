@@ -811,7 +811,7 @@ export function startChat(transport) {
   // The station's own area first; a map is remembered only when the person picks it themselves.
   let mapId = store.get("phantom-map-choice", null), mapList = null;
   let mapData = null, mapCat = null, mapPick = null, mapQuery = "", mapView = null;
-  let mapWords = null, mapLoading = false, gps = null, gpsWatch = null;
+  let mapWords = null, mapLoading = false, gps = null, gpsWatch = null, mapErr = "";
   const mapLang = () => (interp.mine || MY).slice(0, 2).toLowerCase();
   const T = (w) => (mapWords && mapWords[w]) || w;
 
@@ -822,10 +822,14 @@ export function startChat(transport) {
       if (transport.maps) mapList = await transport.maps();
       const cover = gps && !store.get("phantom-map-choice", null) && covering(gps);
       if (cover) mapId = cover.id;
-      if (!mapId || (mapList?.length && !mapList.some((m) => m.id === mapId))) mapId = mapList?.[0]?.id || "hamad";
+      // Never a demo map by default: the map of where you are, else the station's own area. A demo (the
+      // airport example) only when the person picks it.
+      if (!mapId || (mapList?.length && !mapList.some((m) => m.id === mapId)))
+        mapId = (gps && covering(gps)?.id) || mapList?.find((m) => !m.demo)?.id || null;
+      if (!mapId) { mapLoading = false; if (view === "map") renderMap(true); return; }
       const m = await transport.map(mapId);
-      if (m?.places) { mapData = m; mapCat = null; store.set(`phantom-map-${mapId}`, m); }
-    } catch {}
+      if (m?.places) { mapData = m; mapCat = null; mapErr = ""; if (!m.online) store.set(`phantom-map-${mapId}`, m); }
+    } catch (e) { mapErr = String(e?.message || ""); }
     mapLoading = false;
     if (view === "map") renderMap(true);
   }
@@ -879,7 +883,7 @@ export function startChat(transport) {
   let lastWhere = 0, preparingFor = null, mapPoll = null;
   const covering = (g) => mapList?.find((m) => m.tiles && m.lat != null && metres({ lat: m.lat, lon: m.lon }, g) < 2000);
   function followGps() {
-    if (!gps || gps.acc > 300 || !mapList) return;
+    if (!gps || gps.acc > 300 || !mapList || mapData?.online) return;   // a live map already follows you
     const cover = covering(gps);
     if (cover) {
       preparingFor = null;
@@ -945,7 +949,9 @@ export function startChat(transport) {
   }
   async function startSlickMap() {
     const box = $("#map-box"), id = mapId;
-    if (!box || !transport.mapTiles || !(await loadEngine()) || !(await tilesFor(id)) || view !== "map" || id !== mapId) return;
+    if (!box || !(await loadEngine()) || view !== "map" || id !== mapId) return;
+    const online = !!mapData.online;   // the website with no station: live tiles over the internet (cloud fallback)
+    if (!online && (!transport.mapTiles || !(await tilesFor(id)) || view !== "map" || id !== mapId)) return;
     if (ml) { ml.remove(); ml = null; }
     const lang = /^(en|fr|es|pt|de|it|tr|vi|ar|ru)$/.test(mapLang()) ? mapLang() : "en";
     const base = basemaps.layers("protomaps", basemaps.namedFlavor("dark"), { lang })
@@ -954,7 +960,13 @@ export function startChat(transport) {
     box.classList.add("slick");
     const h = herePos();
     ml = new maplibregl.Map({ container: box, attributionControl: { compact: true },
-      style: { version: 8, glyphs: VENDOR + "fonts/{fontstack}/{range}.pbf",
+      style: online ? { version: 8, glyphs: VENDOR + "fonts/{fontstack}/{range}.pbf",
+        sources: { osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, maxzoom: 19,
+          attribution: "© OpenStreetMap contributors" } },
+        // OpenStreetMap's light map, turned dark to match PHANTOM (brightness flipped, colour toned down)
+        layers: [{ id: "osm", type: "raster", source: "osm", paint: { "raster-brightness-min": 0.92, "raster-brightness-max": 0.08,
+          "raster-saturation": -0.55, "raster-contrast": 0.15, "raster-hue-rotate": 180 } }] }
+      : { version: 8, glyphs: VENDOR + "fonts/{fontstack}/{range}.pbf",
         sources: { protomaps: { type: "vector", url: `pmtiles://${id}`, attribution: "© OpenStreetMap contributors · Protomaps" } }, layers: base },
       center: [h.lon, h.lat], zoom: 15.5, maxZoom: 19.5, dragRotate: true,
       // Font folders have no spaces ("Noto-Sans-Regular"): Android's in-app file server and plain hosts read them reliably.
@@ -977,6 +989,7 @@ export function startChat(transport) {
     });
   }
   function updateHere() {
+    if (!mapData) return;   // the GPS can answer before the map has arrived
     const h = herePos();
     if (hereMarker) hereMarker.setLngLat([h.lon, h.lat]);
     const live = $("#map-live");
@@ -1044,8 +1057,19 @@ export function startChat(transport) {
     if (view !== "map") { stopGps(); return; }
     const page = $("#page");
     if (!mapData) {
-      page.innerHTML = `<div class="map-empty">${icon("map")}<p>${esc(transport.map ? T("Loading the station's map…") : T("This station has no map."))}</p></div>`;
-      loadMap(); return;
+      const waiting = mapList && !mapId;   // the list came, but no map of where you are yet
+      page.innerHTML = `<div class="map-empty">${icon("map")}<p>${esc(!transport.map ? T("This station has no map.")
+        : mapErr ? mapErr : waiting ? T("Preparing the map for where you are…") : T("Loading the station's map…"))}</p>` +
+        (waiting && mapList.length ? `<p class="map-credit">${mapList.map((m) => `<button type="button" class="tr-link" data-open="${esc(m.id)}">${esc(m.name)}</button>`).join(" · ")}</p>` : "") + `</div>`;
+      page.querySelectorAll("button[data-open]").forEach((b) => { b.onclick = () => { store.set("phantom-map-choice", b.dataset.open); switchMap(b.dataset.open); }; });
+      startGps();
+      // Load once. After a failure (location not allowed, no station) wait for the person: retrying at once
+      // would loop forever and freeze the page.
+      if (!waiting && !mapErr) loadMap();
+      else if (mapErr) page.querySelector(".map-empty").insertAdjacentHTML("beforeend",
+        `<button type="button" class="btn" id="map-retry">${icon("retry")}${esc(T("Try again"))}</button>`);
+      page.querySelector("#map-retry")?.addEventListener("click", () => { mapErr = ""; renderMap(true); });
+      return;
     }
     startGps();
     if (!mapWords && mapLang() !== "en") translateMapWords();

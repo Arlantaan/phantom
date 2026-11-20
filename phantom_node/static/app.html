@@ -25,6 +25,49 @@ let debugToken = null;
 try { debugToken = (await import("./appcheck-debug.local.js")).APP_CHECK_DEBUG_TOKEN || null; } catch {}
 const aiReady = createAI({ debugToken });
 
+// The live map around this browser: its GPS, and the places people look for, from OpenStreetMap (online).
+const OSM_CAT = (t) => {
+  const a = t.amenity, sh = t.shop;
+  if (t.aeroway === "gate") return "gate";
+  if (a === "toilets") return "toilets";
+  if (a === "place_of_worship") return "prayer";
+  if (["pharmacy", "clinic", "doctors", "hospital"].includes(a) || sh === "chemist") return "pharmacy";
+  if (a === "police") return "police";
+  if (a === "marketplace" || ["supermarket", "convenience", "mobile_phone"].includes(sh)) return "market";
+  if (a === "fuel") return "fuel";
+  if (["bureau_de_change", "atm", "bank", "post_office"].includes(a)) return "money";
+  if (["bus_station", "taxi"].includes(a) || t.highway === "bus_stop") return "transport";
+  if (["cafe", "restaurant", "fast_food"].includes(a)) return "food";
+  if (a === "drinking_water") return "water";
+  return null;
+};
+async function liveMap() {
+  const g = await new Promise((ok) => {
+    if (!navigator.geolocation) return ok(null);
+    navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude }), () => ok(null),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+  });
+  if (!g) throw new Error("Allow location to see the map around you.");
+  const q = `[out:json][timeout:40];(nwr["amenity"~"pharmacy|hospital|clinic|doctors|police|atm|bank|bureau_de_change|place_of_worship|bus_station|taxi|fuel|toilets|marketplace|restaurant|cafe|fast_food|post_office|drinking_water"](around:2500,${g.lat},${g.lon});` +
+    `nwr["shop"~"supermarket|convenience|chemist|mobile_phone"](around:2500,${g.lat},${g.lon});nwr["highway"="bus_stop"](around:1500,${g.lat},${g.lon}););out tags center;`;
+  let elements = null;
+  for (const url of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
+                     "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]) {   // public servers: one is often busy
+    try {
+      const r = await fetch(url, { method: "POST", body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(25000) });
+      if (r.ok) { elements = (await r.json()).elements || []; break; }
+    } catch {}
+  }
+  if (!elements) throw new Error("Couldn't load nearby places: the map service is busy. Try again in a minute.");
+  const places = elements.map((e) => { const t = e.tags || {}, c = e.center || e, cat = OSM_CAT(t);
+    return cat && c.lat ? { cat, name: t["name:en"] || t.name || "", lat: c.lat, lon: c.lon, ...(t.opening_hours ? { hours: t.opening_hours } : {}) } : null; })
+    // the same place mapped twice (a point and its building): keep one
+    .filter((p, i, all) => p && !all.slice(0, i).some((q) => q && q.cat === p.cat && q.name && q.name === p.name
+      && Math.abs(q.lat - p.lat) < 0.0008 && Math.abs(q.lon - p.lon) < 0.0008));
+  return { name: "Around you", online: true, here: { ...g, label: "You" }, outlines: [], places,
+           attribution: "Map data © OpenStreetMap contributors", note: "Live map over the internet. A PHANTOM station serves it offline." };
+}
+
 let chat = null;   // the chat UI, once started
 const local = { device: "checking", photoLocal: false, pct: null, appcheck: "checking" };
 async function checkLocal() {
@@ -60,10 +103,15 @@ chat = startChat({
     return { answer: a.text, route: a.route, model: a.model };
   },
   async wait() { return { state: "waiting" }; },
-  // The demo station's map: places and the offline vector tiles (streets, buildings) for the slick map.
-  async maps() { return [{ id: "hamad", name: "Hamad International Airport (demo)", tiles: true }]; },
-  async map(id = "hamad") { const r = await fetch(`./maps/${id}.json`); return r.ok ? r.json() : null; },
-  async mapTiles(id = "hamad") { const r = await fetch(`./maps/${id}.pmtiles`); return r.ok ? r.arrayBuffer() : null; },
+  // Maps on the website (no station): "Around you" is live, from this browser's GPS and OpenStreetMap over
+  // the internet (the cloud fallback). A PHANTOM station serves the same map offline. The airport is an example.
+  async maps() { return [{ id: "live", name: "Around you", tiles: true, online: true },
+                         { id: "hamad", name: "Hamad International Airport (demo)", tiles: true, demo: true }]; },
+  async map(id) {
+    if (id !== "live") { const r = await fetch(`./maps/${id}.json`); return r.ok ? r.json() : null; }
+    return liveMap();
+  },
+  async mapTiles(id) { const r = await fetch(`./maps/${id}.pmtiles`); return r.ok ? r.arrayBuffer() : null; },
   page(_, el) {
     const [label, tone, text] = LOCAL_TEXT[local.device] || [local.device, "muted", ""];
     const cloud = { verified: ["Ready", "cloud"], rejected: ["Blocked", "bad"], offline: ["Offline", "muted"], checking: ["Checking…", "muted"] }[local.appcheck];

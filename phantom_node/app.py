@@ -349,7 +349,7 @@ def station_maps():
                 continue
             here = data.get("here") or {}
             out.append({"id": f.stem, "name": name, "tiles": map_path(f.stem, "pmtiles") is not None,
-                        "lat": here.get("lat"), "lon": here.get("lon")})
+                        "lat": here.get("lat"), "lon": here.get("lon"), "demo": d == STATIC / "maps"})
     if MAP_DEFAULT:
         out.sort(key=lambda m: m["id"] != MAP_DEFAULT)
     return out   # maps/ (where this station stands) before static/maps (demos)
