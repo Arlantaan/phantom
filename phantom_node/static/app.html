@@ -60,6 +60,7 @@ chat = startChat({
     return { answer: a.text, route: a.route, model: a.model };
   },
   async wait() { return { state: "waiting" }; },
+  async map() { const r = await fetch("./maps/hamad.json"); return r.ok ? r.json() : null; },   // the demo station's map
   page(_, el) {
     const [label, tone, text] = LOCAL_TEXT[local.device] || [local.device, "muted", ""];
     const cloud = { verified: ["Ready", "cloud"], rejected: ["Blocked", "bad"], offline: ["Offline", "muted"], checking: ["Checking…", "muted"] }[local.appcheck];

@@ -374,6 +374,12 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
         return JSONObject(text).optString("text")
     }
 
+    /** The station's map (JSON), or null if this station has none. */
+    fun stationMap(): String? {
+        val (code, text) = call("GET", "/v1/map", timeoutMs = 30_000)
+        return if (code == 200 && text.startsWith("{")) text else null
+    }
+
     /** `have`: how much of a streaming answer this phone already has; returns early when there is more. */
     fun poll(id: String, waitS: Int, have: Int = -1): JSONObject? {
         val (code, text) = call("GET", "/v1/answers/$id?wait=$waitS&have=$have", timeoutMs = (waitS + 5) * 1000)

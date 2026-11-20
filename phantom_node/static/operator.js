@@ -4,6 +4,7 @@
 
 import { createAI } from "./ai.js";
 import { esc, md } from "./md.js";
+import { mapFacts } from "./mapfacts.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -149,6 +150,10 @@ async function jobPhoto(job) {
   return { mimeType, data };
 }
 
+// This station's own map, for "where is…" questions.
+let stationMap = null;
+fetch("/v1/map").then((r) => (r.ok ? r.json() : null)).then((m) => { stationMap = m; }).catch(() => {});
+
 async function answer(job) {
   // Stream the words to phones as they are written: at most ~4 updates a second, the last one always sent.
   let sentAt = 0, pending = null, timer = null;
@@ -162,7 +167,9 @@ async function answer(job) {
     if (wait === 0) send(); else timer = setTimeout(send, wait);
   };
   try {
-    const a = await ai.run({ question: job.question, image: job.image ? await jobPhoto(job) : null, online: uplinkUp(), onText: push });
+    // "Where is…?": the station looks it up in its own map and gives Nano the facts, so it never guesses a place.
+    const question = job.question + (job.image ? "" : mapFacts(stationMap, job.question));
+    const a = await ai.run({ question, image: job.image ? await jobPhoto(job) : null, online: uplinkUp(), onText: push });
     clearTimeout(timer);
     if (a.stub) { state.device = "fake"; render(); }
     return { text: a.text, route: a.route, model: a.model };

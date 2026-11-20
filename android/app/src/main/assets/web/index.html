@@ -73,6 +73,15 @@ const chat = startChat({
     }
     throw new Error("photo still waiting");
   },
+  async map() {   // the station's map: fetched once over Wi-Fi Direct (or Bluetooth) and kept on the phone
+    app.fetchMap();
+    for (let i = 0; i < 160; i++) {
+      const s = app.mapData();
+      if (s) return JSON.parse(s);
+      await sleep(250);
+    }
+    return null;
+  },
   async wait(id, have = 0) {   // long poll, like the station's: up to 15 s; back at once with new words
     for (let i = 0; i < 60; i++) {
       const s = json(app.state(id));

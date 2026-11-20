@@ -59,6 +59,20 @@ class Node private constructor(private val ctx: Context) {
 
     private val crashPrefs = ctx.getSharedPreferences("phantom-crash", Context.MODE_PRIVATE)
 
+    // The station's map: fetched once, kept on the phone, so it opens instantly and still works out of reach.
+    private val mapPrefs = ctx.getSharedPreferences("phantom-map", Context.MODE_PRIVATE)
+    @Volatile var mapJson: String? = mapPrefs.getString("map", null); private set
+    @Volatile private var mapFetching = false
+    fun fetchMap() {
+        if (mapFetching) return
+        mapFetching = true
+        io.execute {
+            try { link.stationMap()?.let { mapJson = it; mapPrefs.edit().putString("map", it).apply() } }
+            catch (e: Exception) { radio.log("map: ${e.message}") }
+            finally { mapFetching = false }
+        }
+    }
+
     init {
         link = Link(outbox, radio, wifi = { wifiNetwork() }, direct = { wifiDirect.stationIp }, directNet = { wifiDirect.localNet })
         // If PHANTOM ever crashes, keep the reason; the next start reports it to the gateway.

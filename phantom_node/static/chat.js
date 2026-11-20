@@ -12,6 +12,9 @@ const MARKUP = `
   <symbol id="i-newchat" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 20l1.1-5.1A8.5 8.5 0 1 1 21 11.5z"/><path d="M12 8v7M8.5 11.5h7"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
@@ -61,6 +64,7 @@ const MARKUP = `
       <button class="row" id="new-chat"><svg class="i"><use href="#i-edit"/></svg><span class="t">New chat</span></button>
       <button class="row" data-view="source" id="nav-source"><svg class="i"><use href="#i-radio"/></svg><span class="t">Stations</span><span class="dot" id="side-dot"></span></button>
       <button class="row" data-view="speak"><svg class="i"><use href="#i-lang"/></svg><span class="t">Translator</span></button>
+      <button class="row" data-view="map"><svg class="i"><use href="#i-map"/></svg><span class="t">Map</span></button>
       <button class="row" data-view="saved"><svg class="i"><use href="#i-star"/></svg><span class="t">Saved</span><span class="count" id="saved-count"></span></button>
     </nav>
     <div class="side-scroll">
@@ -340,6 +344,8 @@ export function startChat(transport) {
       }
     } else if (view === "speak") {
       renderTranslator();
+    } else if (view === "map") {
+      renderMap();
     } else if (view === "source") {
       transport.page(info, $("#page"));
     } else {
@@ -786,6 +792,191 @@ export function startChat(transport) {
         : t.failed ? `<div class="turn-fail">Couldn't translate that. Say it again.</div>`
         : `<div class="ans wait"><span class="dots"><i></i><i></i><i></i></span>Translating…</div>`) + `</div>`).reverse().join("");
   }
+
+  // --- Map: the station's own map, offline ----------------------------------------------------------
+  // The station hands over its map (OpenStreetMap data): where everything is, and "You are here" = the
+  // station (a phone linked over Wi-Fi Direct is within about 50 m of it). One tap shows the nearest exit,
+  // toilet, prayer room or gate with distance and direction, so most people never need to ask. The words
+  // are translated once into the phone's language by the station's Translator, and kept on the phone.
+  const MAP_CATS = [
+    ["gate", "Gates", "✈️"], ["toilets", "Toilets", "🚻"], ["prayer", "Prayer rooms", "🕌"], ["pharmacy", "Pharmacy", "💊"],
+    ["transport", "Exits & transport", "🚌"], ["money", "Money & ATM", "💱"], ["info", "Information", "ℹ️"],
+    ["water", "Drinking water", "🚰"], ["food", "Food & drink", "🍽️"], ["lounge", "Lounges", "🛋️"], ["shop", "Shops", "🛍️"],
+    ["hotel", "Hotels", "🏨"], ["smoking", "Smoking", "🚬"]];
+  const MAP_WORDS = ["You are here", "Search: gate C15, pharmacy, toilets…", "Nearest", "min walk", "level",
+    "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west", "Gate", "Loading the station's map…",
+    "This station has no map.", "No match. Try a gate number like C15, or tap a button above."];
+  let mapData = store.get("phantom-map", null), mapCat = "gate", mapPick = null, mapQuery = "", mapView = null;
+  let mapWords = null, mapLoading = false;
+  const mapLang = () => (interp.mine || MY).slice(0, 2).toLowerCase();
+  const T = (w) => (mapWords && mapWords[w]) || w;
+
+  async function loadMap() {
+    if (mapLoading || !transport.map) return;
+    mapLoading = true;
+    try { const m = await transport.map(); if (m?.places) { mapData = m; store.set("phantom-map", m); } } catch {}
+    mapLoading = false;
+    if (view === "map") renderMap(true);
+  }
+  async function translateMapWords() {   // once per language, then kept on the phone
+    const lang = mapLang();
+    if (lang === "en") { mapWords = null; return; }
+    const kept = store.get(`phantom-map-words-${lang}`, null);
+    if (kept) { mapWords = kept; return; }
+    const words = [...MAP_WORDS, ...MAP_CATS.map((c) => c[1])];
+    try {
+      const out = unquote((await ask1(`[[translate en>${lang}]] ${words.join("\n")}`)).answer).split("\n").map((s) => s.trim());
+      if (out.length !== words.length) return;   // the translator merged lines: keep English rather than mix them up
+      mapWords = Object.fromEntries(words.map((w, i) => [w, out[i] || w]));
+      store.set(`phantom-map-words-${lang}`, mapWords);
+      if (view === "map") renderMap(true);
+    } catch {}
+  }
+
+  const RAD = Math.PI / 180;
+  const metres = (a, b) => { const x = (b.lon - a.lon) * RAD * Math.cos((a.lat + b.lat) / 2 * RAD), y = (b.lat - a.lat) * RAD; return Math.hypot(x, y) * 6371000; };
+  const heading = (a, b) => { const y = Math.sin((b.lon - a.lon) * RAD) * Math.cos(b.lat * RAD),
+    x = Math.cos(a.lat * RAD) * Math.sin(b.lat * RAD) - Math.sin(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.cos((b.lon - a.lon) * RAD);
+    return (Math.atan2(y, x) / RAD + 360) % 360; };
+  const DIRS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+  function inside(p, pts) {   // point in polygon, [lat, lon]
+    let inn = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [yi, xi] = pts[i], [yj, xj] = pts[j];
+      if ((yi > p.lat) !== (yj > p.lat) && p.lon < (xj - xi) * (p.lat - yi) / (yj - yi) + xi) inn = !inn;
+    }
+    return inn;
+  }
+  const areaOf = (p) => mapData.outlines.find((o) => o.kind === "terminal" && o.name && inside(p, o.pts))?.name || "";
+  const placeName = (p) => p.cat === "gate" ? `${T("Gate")} ${p.name.replace(/^Gate\s*/i, "")}`
+    : p.name || T(MAP_CATS.find((c) => c[0] === p.cat)?.[1] || p.cat);
+  function howFar(p) {
+    const here = mapData.here, d = metres(here, p);
+    const m = d < 1000 ? `${Math.max(10, Math.round(d / 10) * 10)} m` : `${(d / 1000).toFixed(1)} km`;
+    return `${m} ${T(DIRS[Math.round(heading(here, p) / 45) % 8])} · ~${Math.max(1, Math.round(d / 75))} ${T("min walk")}`;
+  }
+  function matches() {
+    const q = mapQuery.trim().toLowerCase();
+    const all = mapData.places;
+    if (!q) return all.filter((p) => p.cat === mapCat);
+    const gate = /^(gate\s*)?([a-e]\s*\d{1,2})$/i.exec(q);
+    if (gate) return all.filter((p) => p.cat === "gate" && p.name.toLowerCase().replace(/\s/g, "").endsWith(gate[2].replace(/\s/g, "")));
+    const cat = MAP_CATS.find((c) => c[0].startsWith(q) || c[1].toLowerCase().includes(q) || T(c[1]).toLowerCase().includes(q));
+    return all.filter((p) => (cat && p.cat === cat[0]) || p.name.toLowerCase().includes(q));
+  }
+
+  // The drawing: metres east/south of the station, so distances on screen are real.
+  const toXY = (p) => [(p.lon - mapData.here.lon) * 111320 * Math.cos(mapData.here.lat * RAD), (mapData.here.lat - p.lat) * 110540];
+  function fitView(points) {
+    const xy = points.map(toXY), xs = xy.map((v) => v[0]), ys = xy.map((v) => v[1]);
+    const w = Math.max(160, (Math.max(...xs) - Math.min(...xs)) * 1.35, (Math.max(...ys) - Math.min(...ys)) * 1.35 * 1.2);
+    mapView = { cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, w };
+  }
+  function drawMap() {
+    const svg = $("#map-svg");
+    if (!svg || !mapData) return;
+    const box = svg.getBoundingClientRect(), h = mapView.w * (box.height / Math.max(1, box.width));
+    svg.setAttribute("viewBox", `${mapView.cx - mapView.w / 2} ${mapView.cy - h / 2} ${mapView.w} ${h}`);
+    const r = mapView.w / 90, list = matches(), pick = mapPick;
+    const poly = (o) => `<polygon class="${o.kind}" points="${o.pts.map((p) => toXY({ lat: p[0], lon: p[1] }).map((v) => v.toFixed(1)).join(",")).join(" ")}"/>`;
+    const near = [...list].sort((a, b) => metres(mapData.here, a) - metres(mapData.here, b)).slice(0, 5);
+    const label = (p, cls) => { const [x, y] = toXY(p);
+      return `<text class="${cls}" x="${x.toFixed(1)}" y="${(y - r * 1.7).toFixed(1)}" font-size="${(r * 2.1).toFixed(1)}">${esc(placeName(p))}</text>`; };
+    const dot = (p) => { const [x, y] = toXY(p), on = list.includes(p);
+      return `<circle class="pt ${p.cat}${on ? " on" : ""}${p === pick ? " pick" : ""}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(on ? r : r * 0.45).toFixed(1)}"/>`; };
+    const line = pick ? (() => { const [x, y] = toXY(pick); return `<line class="route" x1="0" y1="0" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke-width="${(r * 0.5).toFixed(1)}" stroke-dasharray="${r * 1.5} ${r}"/>`; })() : "";
+    // Labels never pile up: one is left out when it would overlap "You are here", the picked place, or another.
+    const taken = [[0, r * 3, 9e9]];
+    const fits = (p) => { const [x, y] = toXY(p), w = placeName(p).length * r * 1.2;
+      if (taken.some(([tx, ty, tw]) => Math.abs(tx - x) < (Math.min(tw, 9e3) + w) / 2 + r && Math.abs(ty - y) < r * 3)) return false;
+      taken.push([x, y, w]); return true; };
+    if (pick) fits(pick);
+    const shownLabels = near.filter((p) => p !== pick && fits(p));
+    svg.innerHTML = mapData.outlines.map(poly).join("") + line +
+      mapData.places.filter((p) => !list.includes(p)).map(dot).join("") + list.map(dot).join("") +
+      shownLabels.map((p) => label(p, "lbl")).join("") + (pick ? label(pick, "lbl pick") : "") +
+      `<circle class="here-halo" cx="0" cy="0" r="${(r * 2.6).toFixed(1)}"/><circle class="here" cx="0" cy="0" r="${(r * 1.1).toFixed(1)}"/>` +
+      `<text class="lbl here-lbl" x="0" y="${(r * 4.2).toFixed(1)}" font-size="${(r * 2.3).toFixed(1)}">${esc(T("You are here"))}</text>`;
+  }
+
+  function renderMap(redraw) {
+    if (view !== "map") return;
+    const page = $("#page");
+    if (!mapData) {
+      page.innerHTML = `<div class="map-empty">${icon("map")}<p>${esc(transport.map ? T("Loading the station's map…") : T("This station has no map."))}</p></div>`;
+      loadMap(); return;
+    }
+    if (!mapWords && mapLang() !== "en") translateMapWords();
+    if (!page.querySelector("#map-ui") || redraw) {
+      page.innerHTML = `<div id="map-ui" class="map">` +
+        `<div class="map-head"><b>${esc(mapData.name)}</b><span>${esc(T("You are here"))}: ${esc(mapData.here.label || "")}</span></div>` +
+        `<input id="map-q" class="map-q" type="search" autocomplete="off" placeholder="${esc(T("Search: gate C15, pharmacy, toilets…"))}">` +
+        `<div class="map-cats" id="map-cats">${MAP_CATS.filter((c) => mapData.places.some((p) => p.cat === c[0])).map((c) =>
+          `<button type="button" data-cat="${c[0]}">${c[2]} ${esc(T(c[1]))}</button>`).join("")}</div>` +
+        `<div class="map-box"><svg id="map-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>` +
+        `<div class="map-zoom"><button type="button" data-z="in" aria-label="Zoom in">${icon("plus")}</button>` +
+        `<button type="button" data-z="out" aria-label="Zoom out">${icon("minus")}</button>` +
+        `<button type="button" data-z="home" aria-label="You are here">${icon("target")}</button></div></div>` +
+        `<div class="map-list" id="map-list"></div>` +
+        `<p class="map-credit">${esc(mapData.attribution)} · ${esc(mapData.note)}</p></div>`;
+      const q = page.querySelector("#map-q");
+      q.value = mapQuery;
+      q.oninput = () => { mapQuery = q.value; mapPick = null; listMap(true); };
+      page.querySelector("#map-cats").onclick = (e) => {
+        const b = e.target.closest("button[data-cat]"); if (!b) return;
+        mapCat = b.dataset.cat; mapQuery = ""; q.value = ""; mapPick = null; listMap(true);
+      };
+      page.querySelector(".map-zoom").onclick = (e) => {
+        const b = e.target.closest("button[data-z]"); if (!b) return;
+        if (b.dataset.z === "home") { mapView = { cx: 0, cy: 0, w: 400 }; mapPick = null; }
+        else mapView.w *= b.dataset.z === "in" ? 0.6 : 1.6;
+        drawMap();
+      };
+      page.querySelector("#map-list").onclick = (e) => {
+        const b = e.target.closest("button[data-i]"); if (!b) return;
+        mapPick = matches()[+b.dataset.i]; fitView([mapData.here, mapPick]); drawMap(); listMap(false);
+      };
+      panAndZoom(page.querySelector("#map-svg"));
+      if (!mapView) fitView([mapData.here, ...mapData.places.filter((p) => p.cat === "gate")]);
+    }
+    listMap(false);
+    requestAnimationFrame(drawMap);
+  }
+
+  function listMap(refit) {
+    const list = matches();
+    for (const b of document.querySelectorAll("#map-cats button")) b.classList.toggle("on", !mapQuery && b.dataset.cat === mapCat);
+    const near = list.map((p, i) => ({ p, i, d: metres(mapData.here, p) })).sort((a, b) => a.d - b.d).slice(0, 6);
+    $("#map-list").innerHTML = near.length ? `<small>${esc(T("Nearest"))}</small>` + near.map(({ p, i }) =>
+      `<button type="button" class="map-row${p === mapPick ? " on" : ""}" data-i="${i}"><span class="map-ic">${MAP_CATS.find((c) => c[0] === p.cat)?.[2] || "📍"}</span>` +
+      `<span class="t"><b>${esc(placeName(p))}</b><span class="sub">${esc(howFar(p))}${p.level ? ` · ${esc(T("level"))} ${esc(p.level)}` : ""}` +
+      `${areaOf(p) ? ` · ${esc(areaOf(p))}` : ""}${p.hours ? ` · ${esc(p.hours)}` : ""}</span></span></button>`).join("")
+      : `<p class="side-empty">${esc(T("No match. Try a gate number like C15, or tap a button above."))}</p>`;
+    if (refit && near.length) { mapPick = near.length === 1 ? near[0].p : null; fitView([mapData.here, ...near.map((n) => n.p)]); }
+    drawMap();
+  }
+
+  function panAndZoom(svg) {   // drag to move, pinch or wheel to zoom
+    const pts = new Map();
+    let start = null;
+    const scale = () => mapView.w / Math.max(1, svg.getBoundingClientRect().width);
+    svg.addEventListener("pointerdown", (e) => { svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); start = null; });
+    svg.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 1) { mapView.cx -= (e.clientX - prev[0]) * scale(); mapView.cy -= (e.clientY - prev[1]) * scale(); }
+      else if (pts.size === 2) {
+        const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (start) mapView.w = Math.min(6000, Math.max(60, mapView.w * start / d));
+        start = d;
+      }
+      drawMap();
+    });
+    const up = (e) => { pts.delete(e.pointerId); start = null; };
+    svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
+    svg.addEventListener("wheel", (e) => { e.preventDefault(); mapView.w = Math.min(6000, Math.max(60, mapView.w * (e.deltaY > 0 ? 1.2 : 0.83))); drawMap(); }, { passive: false });
+  }
+  addEventListener("resize", () => { if (view === "map") drawMap(); });
 
   // --- asking -------------------------------------------------------------------------------------
   const photoSends = new Map();   // item -> full photo base64, memory only: the full photo never touches localStorage

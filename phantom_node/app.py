@@ -318,6 +318,18 @@ async def listen(body: Listen):
     return {"text": text, "ms": round((time.monotonic() - t0) * 1000), "seconds": round(len(raw) / 32000, 1)}
 
 
+MAP_FILE = STATIC / "maps" / f"{os.environ.get('PHANTOM_MAP', 'hamad')}.json"
+
+
+@app.get("/v1/map")
+def station_map():
+    """This station's map: outlines, places a traveller looks for, and where the station stands ("You are
+    here": a phone linked over Wi-Fi Direct is within about 50 m of it). Small enough for Bluetooth too."""
+    if not MAP_FILE.is_file():
+        raise HTTPException(404, "this station has no map")
+    return FileResponse(MAP_FILE, media_type="application/json", headers=NO_CACHE)
+
+
 @app.post("/v1/guest/ask", status_code=201)
 def guest_ask(body: GuestAsk):
     """Any phone on the station's Wi-Fi asks through the web page, no app needed."""

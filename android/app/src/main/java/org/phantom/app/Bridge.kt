@@ -60,6 +60,14 @@ class Bridge(private val node: Node) {
             .put("model", r).toString()
     }
 
+    /** Fetch the station's map in the background; mapData() has it when it arrives. */
+    @JavascriptInterface
+    fun fetchMap() = node.fetchMap()
+
+    /** The station's map as JSON, or "" while it is still on its way (and no copy was kept). */
+    @JavascriptInterface
+    fun mapData(): String = node.mapJson ?: ""
+
     /** The details behind the scenes, for the Stations page. */
     @JavascriptInterface
     fun details(): String {

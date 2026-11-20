@@ -552,3 +552,10 @@ def test_station_hears_for_phones_that_cannot(client, monkeypatch):
     assert r.status_code == 200 and r.json()["text"] == "fr-FR:3"
     assert client.post("/v1/listen", json={"lang": "fr-FR", "pcm": "!!!!"}).status_code == 400
     assert client.post("/v1/listen", json={"lang": "fr FR; drop", "pcm": "AAAA"}).status_code == 422
+
+
+def test_station_serves_its_map(client):
+    m = client.get("/v1/map").json()
+    assert m["here"]["lat"] and m["attribution"].startswith("Map data © OpenStreetMap")
+    cats = {p["cat"] for p in m["places"]}
+    assert {"gate", "toilets", "prayer", "pharmacy"} <= cats
