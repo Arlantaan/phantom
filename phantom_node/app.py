@@ -210,7 +210,8 @@ def uplink_claim(body: UplinkClaim):
         return Response(status_code=204)
     wait = UPLINK_WAIT_MS if station_can_answer() else 0
     job = store.claim(f"phone {body.device[:8]}", min_age_ms=wait, claim_timeout_ms=120_000,
-                      with_images=False)   # slow mobile data can take a while; photo questions stay on this station
+                      with_images=False,   # slow mobile data can take a while; photo questions stay on this station
+                      plain_only=True)     # Translator and tools need the station's Chrome
     if not job:
         return Response(status_code=204)
     uplink_claims[job["id"]] = body.device

@@ -283,6 +283,15 @@ def test_phones_cannot_fake_the_station_heartbeat(client):
     assert phone.post("/node/heartbeat", json={"local": True, "cloud": True}).status_code == 403
 
 
+def test_translator_and_tool_requests_never_go_to_a_helper_phone(client, monkeypatch):
+    monkeypatch.setattr(node, "UPLINK_WAIT_MS", 0)
+    tool = client.post("/v1/guest/ask", json={"client": "ptool123456", "q": "[[translate en>zh]] Where is gate B12?"}).json()["id"]
+    helper = P.fingerprint(P.spki(P.new_key()))
+    assert client.post("/v1/uplink/claim", json={"device": helper}).status_code == 204   # only the station's Chrome can translate
+    job = client.post("/node/claim", json={"worker": "t", "on_device": True}).json()
+    assert job["id"] == tool
+
+
 def test_forged_uplink_answer_is_rejected(client, monkeypatch):
     monkeypatch.setattr(node, "UPLINK_WAIT_MS", 0)
     env = P.make_ask(P.new_key(), 1, "q"); ask(client, env)

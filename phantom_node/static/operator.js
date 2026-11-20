@@ -445,5 +445,11 @@ setInterval(refresh, 1500);
 // data only step in (as the cloud fallback) when this station can't answer locally or with its own cloud.
 const heartbeat = () => fetch("/node/heartbeat", { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ local: state.device === "available", cloud: uplinkUp() && state.appcheck !== "rejected" }) }).catch(() => {});
-heartbeat(); setInterval(heartbeat, 3000);
-setInterval(tick, 1000);
+// The station's clock runs in a Web Worker. Chrome slows timers in a tab that isn't in front down to once a
+// minute: the console then claimed questions once a minute ("takes centuries") and its heartbeat went quiet,
+// so the station thought its own AI was gone and handed questions to phones with data. A worker's timer is
+// not slowed, so the station keeps answering at full speed in any tab, behind any window.
+heartbeat();
+let beats = 0;
+const clock = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000)"], { type: "text/javascript" })));
+clock.onmessage = () => { tick(); if (++beats % 3 === 0) heartbeat(); };
