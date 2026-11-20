@@ -65,6 +65,7 @@ class Node private constructor(private val ctx: Context) {
     private fun safeId(id: String) = id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(40)
     @Volatile var mapsJson: String? = mapPrefs.getString("maps", null); private set
     fun fetchMaps() = background("maps") { link.stationMaps()?.let { mapsJson = it; mapPrefs.edit().putString("maps", it).apply() } }
+    fun reportWhere(lat: Double, lon: Double, acc: Double) = background("where") { link.where(lat, lon, acc) }
     fun mapJson(id: String): String? = mapPrefs.getString("map-${safeId(id)}", null)
     fun fetchMap(id: String) = safeId(id).let { s -> background("map-$s") { link.stationMap(s)?.let { mapPrefs.edit().putString("map-$s", it).apply() } } }
     /** The offline map tiles live in files/maps; the chat's map reads them through the app's own page origin. */

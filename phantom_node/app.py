@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from . import listen as ears
+from . import mapprep
 from . import protocol as P
 from .store import Store
 
@@ -342,10 +343,13 @@ def station_maps():
                 continue
             seen.add(f.stem)
             try:
-                name = json.loads(f.read_text(encoding="utf8")).get("name", f.stem)
+                data = json.loads(f.read_text(encoding="utf8"))
+                name = data.get("name", f.stem)
             except ValueError:
                 continue
-            out.append({"id": f.stem, "name": name, "tiles": map_path(f.stem, "pmtiles") is not None})
+            here = data.get("here") or {}
+            out.append({"id": f.stem, "name": name, "tiles": map_path(f.stem, "pmtiles") is not None,
+                        "lat": here.get("lat"), "lon": here.get("lon")})
     if MAP_DEFAULT:
         out.sort(key=lambda m: m["id"] != MAP_DEFAULT)
     return out   # maps/ (where this station stands) before static/maps (demos)
@@ -359,6 +363,36 @@ def station_map(id: str = ""):
     if not f:
         raise HTTPException(404, "this station has no such map")
     return FileResponse(f, media_type="application/json", headers=NO_CACHE)
+
+
+class Where(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    acc: float = Field(default=50, ge=0, le=100000)
+
+
+@app.post("/v1/where")
+def phone_is_here(body: Where):
+    """A phone's live GPS (it has no internet; the station may). If no map here covers that spot, the station
+    prepares one around it, by itself, when it is online: the map follows where people actually are."""
+    if body.acc <= 300 and not mapprep.covered(body.lat, body.lon, MAP_DIRS) and mapprep.state["state"] != "preparing"             and time.time() - mapprep.state["at"] > 120:
+        mapprep.prepare(body.lat, body.lon)
+    return map_state()
+
+
+@app.get("/v1/map/state")
+def map_state():
+    """Is the station preparing a map? {state: idle|preparing|ready|failed, lat, lon, error}"""
+    return {k: mapprep.state[k] for k in ("state", "lat", "lon", "error")}
+
+
+@app.post("/node/map/prepare")
+def prepare_map(body: Where, request: Request):
+    """The operator's console: prepare the map around the station (its own location), while online."""
+    require_operator(request)
+    if not mapprep.covered(body.lat, body.lon, MAP_DIRS) or mapprep.state["state"] in ("idle", "failed"):
+        mapprep.prepare(body.lat, body.lon)
+    return map_state()
 
 
 @app.get("/v1/map/tiles")

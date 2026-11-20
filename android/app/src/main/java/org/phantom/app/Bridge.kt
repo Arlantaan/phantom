@@ -62,6 +62,8 @@ class Bridge(private val node: Node) {
 
     // --- the station's maps: fetched in the background, kept on the phone ------------------------------
     @JavascriptInterface fun fetchMaps() = node.fetchMaps()
+    /** The phone's live GPS for the station: it prepares the map of where you are, if it has none. */
+    @JavascriptInterface fun where(lat: Double, lon: Double, acc: Double) = node.reportWhere(lat, lon, acc)
     /** [{id, name, tiles}] as JSON, or "" until the station has answered once. */
     @JavascriptInterface fun mapsList(): String = node.mapsJson ?: ""
     @JavascriptInterface fun fetchMap(id: String) = node.fetchMap(id)

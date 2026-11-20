@@ -571,3 +571,16 @@ def test_station_lists_its_maps_and_serves_offline_tiles(client):
     assert r.status_code == 200 and r.content[:7] == b"PMTiles"
     assert client.get("/v1/map", params={"id": "../app"}).status_code == 404     # no paths outside the maps
     assert client.get("/v1/map/tiles", params={"id": "nope"}).status_code == 404
+
+
+def test_map_follows_where_the_phone_is(client, monkeypatch):
+    from phantom_node import mapprep
+    asked = []
+    monkeypatch.setattr(mapprep, "prepare", lambda lat, lon, **k: asked.append((lat, lon)))
+    monkeypatch.setattr(mapprep, "state", {"state": "idle", "lat": None, "lon": None, "error": "", "at": 0.0})
+    hamad = client.get("/v1/map", params={"id": "hamad"}).json()["here"]
+    client.post("/v1/where", json={"lat": hamad["lat"], "lon": hamad["lon"], "acc": 10})
+    assert asked == []                                              # on a map already: nothing to prepare
+    client.post("/v1/where", json={"lat": -33.86, "lon": 151.21, "acc": 10})
+    assert asked == [(-33.86, 151.21)]                              # somewhere new: the station prepares it
+    assert client.post("/v1/where", json={"lat": 999, "lon": 0}).status_code == 422

@@ -806,7 +806,8 @@ export function startChat(transport) {
     ["lounge", "Lounges", "🛋️"], ["shop", "Shops", "🛍️"], ["hotel", "Hotels", "🏨"], ["smoking", "Smoking", "🚬"]];
   const MAP_WORDS = ["You are here", "Search: gate C15, pharmacy, toilets…", "Search: pharmacy, police, food…", "Nearest", "min walk", "level",
     "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west", "Gate", "Loading the station's map…",
-    "This station has no map.", "No match. Try a gate number like C15, or tap a button above.", "Live GPS", "At the station"];
+    "This station has no map.", "No match. Try a gate number like C15, or tap a button above.", "Live GPS", "At the station",
+    "Preparing the map for where you are…"];
   // The station's own area first; a map is remembered only when the person picks it themselves.
   let mapId = store.get("phantom-map-choice", null), mapList = null;
   let mapData = null, mapCat = null, mapPick = null, mapQuery = "", mapView = null;
@@ -819,6 +820,8 @@ export function startChat(transport) {
     mapLoading = true;
     try {
       if (transport.maps) mapList = await transport.maps();
+      const cover = gps && !store.get("phantom-map-choice", null) && covering(gps);
+      if (cover) mapId = cover.id;
       if (!mapId || (mapList?.length && !mapList.some((m) => m.id === mapId))) mapId = mapList?.[0]?.id || "hamad";
       const m = await transport.map(mapId);
       if (m?.places) { mapData = m; mapCat = null; store.set(`phantom-map-${mapId}`, m); }
@@ -864,10 +867,38 @@ export function startChat(transport) {
     gpsWatch = navigator.geolocation.watchPosition((p) => {
       const was = onThisMap(gps);
       gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
+      followGps();
       if (view === "map" && mapData) { if (was !== onThisMap(gps)) listMap(false); else updateHere(); }
     }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
-  function stopGps() { if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; }
+  function stopGps() { if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; clearInterval(mapPoll); mapPoll = null; }
+
+  // The map follows where you are. If none of the station's maps covers your live GPS, the station is told
+  // (over Wi-Fi Direct) and, if it is online, it prepares the map around you by itself (1-2 minutes). This
+  // screen checks back and switches to that map as soon as it exists.
+  let lastWhere = 0, preparingFor = null, mapPoll = null;
+  const covering = (g) => mapList?.find((m) => m.tiles && m.lat != null && metres({ lat: m.lat, lon: m.lon }, g) < 2000);
+  function followGps() {
+    if (!gps || gps.acc > 300 || !mapList) return;
+    const cover = covering(gps);
+    if (cover) {
+      preparingFor = null;
+      if (cover.id !== mapId && !store.get("phantom-map-choice", null)) switchMap(cover.id);
+      return;
+    }
+    preparingFor = gps;
+    if (transport.whereAmI && Date.now() - lastWhere > 60_000) { lastWhere = Date.now(); transport.whereAmI(gps); }
+    mapPoll ||= setInterval(async () => {
+      if (view !== "map") return;
+      try { mapList = (await transport.maps()) || mapList; } catch {}
+      if (covering(gps)) { clearInterval(mapPoll); mapPoll = null; followGps(); }
+    }, 15_000);
+    updateHere();
+  }
+  function switchMap(id) {
+    mapId = id; mapData = null; mapPick = null; mapQuery = ""; mapCat = null; mapView = null;
+    if (view === "map") renderMap(true);
+  }
 
   const areaOf = (p) => mapData.outlines?.find((o) => o.kind === "terminal" && o.name && inside(p, o.pts))?.name || "";
   const catOf = (k) => MAP_CATS.find((c) => c[0] === k);
@@ -949,7 +980,8 @@ export function startChat(transport) {
     const h = herePos();
     if (hereMarker) hereMarker.setLngLat([h.lon, h.lat]);
     const live = $("#map-live");
-    if (live) live.textContent = onThisMap(gps) ? `📍 ${T("Live GPS")} · ±${Math.round(gps.acc)} m` : `📍 ${T("At the station")}`;
+    if (live) live.textContent = onThisMap(gps) ? `📍 ${T("Live GPS")} · ±${Math.round(gps.acc)} m`
+      : preparingFor ? `⏳ ${T("Preparing the map for where you are…")}` : `📍 ${T("At the station")}`;
     if (ml?.getSource("ph-route") && mapPick) ml.getSource("ph-route").setData(routeOf(mapPick));
   }
   const routeOf = (p) => { const h = herePos();

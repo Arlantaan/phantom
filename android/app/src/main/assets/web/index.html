@@ -75,11 +75,13 @@ const chat = startChat({
   },
   // The station's maps: fetched over Wi-Fi Direct (or Bluetooth) and kept on the phone, so they open
   // instantly and still work out of reach. The offline tiles (a few MB) come over Wi-Fi Direct only.
-  async maps() {
+  async maps() {   // a fresh list when the station answers within a few seconds, else the one kept
+    const kept = app.mapsList();
     app.fetchMaps();
-    for (let i = 0; i < 40; i++) { const s = app.mapsList(); if (s) return JSON.parse(s); await sleep(250); }
-    return null;
+    for (let i = 0; i < 24; i++) { const s = app.mapsList(); if (s && s !== kept) return JSON.parse(s); await sleep(250); }
+    return kept ? JSON.parse(kept) : null;
   },
+  whereAmI(g) { app.where(g.lat, g.lon, g.acc); },
   async map(id) {
     app.fetchMap(id);
     for (let i = 0; i < 160; i++) { const s = app.mapData(id); if (s) return JSON.parse(s); await sleep(250); }

@@ -380,6 +380,11 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
         return if (code == 200 && text.startsWith("{")) text else null
     }
 
+    /** This phone's live GPS, so the station can prepare the map of where it is. */
+    fun where(lat: Double, lon: Double, acc: Double) {
+        call("POST", "/v1/where", JSONObject().put("lat", lat).put("lon", lon).put("acc", acc).toString(), 8_000)
+    }
+
     /** The station's maps: [{id, name, tiles}]. */
     fun stationMaps(): String? {
         val (code, text) = call("GET", "/v1/maps", timeoutMs = 15_000)

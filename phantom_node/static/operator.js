@@ -88,8 +88,27 @@ function track(name, promise) {
     .finally(() => { downloading--; refreshPacks(); });
 }
 
+// The map of where this station stands: the laptop's location (Chrome asks once), then the station cuts the
+// offline map around it (streets, buildings, nearby places). Phones get it over Wi-Fi Direct.
+let mapAsked = false;
+function prepareMapHere() {
+  if (mapAsked || !navigator.geolocation) return;
+  mapAsked = true;
+  navigator.geolocation.getCurrentPosition(async (p) => {
+    const { latitude: lat, longitude: lon, accuracy: acc } = p.coords;
+    try {
+      const s = await (await fetch("/node/map/prepare", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat, lon, acc: Math.min(acc, 100000) }) })).json();
+      note(s.state === "preparing" ? "Map: preparing the offline map around this station (1-2 minutes)…" : "Map: this station's area is ready offline ✓",
+           s.state === "preparing" ? "warn" : "good");
+    } catch { note("Map: couldn't start preparing the map.", "bad"); }
+  }, () => { mapAsked = false; note("Map: allow location for this page so the station can prepare the map of where it is.", "warn"); },
+  { enableHighAccuracy: true, timeout: 20000 });
+}
+
 $("#prepare-offline").addEventListener("click", () => {
   if (!navigator.onLine) { note("Connect this laptop to the internet once, then press Prepare for offline.", "warn"); return; }
+  prepareMapHere();
   if (!modelsDone) {   // the models: one click starts them all
     const jobs = [];
     if ("LanguageModel" in self) {
