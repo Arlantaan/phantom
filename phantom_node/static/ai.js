@@ -207,6 +207,13 @@ export async function createAI({ debugToken = null } = {}) {
      * Chrome's dedicated models first (Translator, Summarizer), Gemini Nano otherwise, the cloud last.
      */
     async run({ question, image = null, online = true, onText = null }) {
+      // GPS coordinates mean nothing without a map, and Gemini Nano has none: given "13.44, -16.71" it guessed
+      // a city on the other side of the world. So say so, every time coordinates are in a question.
+      if (/-?\d{1,3}\.\d{3,},\s*-?\d{1,3}\.\d{3,}/.test(question || "")) {
+        question += "\n\n(For the assistant: the numbers above are GPS coordinates. You have no map, so you cannot " +
+          "know which city, country or place they are. Never name or guess a place from them. Say you received " +
+          "the location, and help with what the person needs; if they need to find something, ask what is around them.)";
+      }
       const m = /^\[\[(translate|summarize|write|simplify|proofread)\s*([^\]]*)\]\]\s*([\s\S]*)$/i.exec(question || "");
       if (!m || image) return api.answer({ question, image, online, onText });
       const [, toolRaw, arg, text] = m;
