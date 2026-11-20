@@ -16,8 +16,8 @@ android {
         applicationId = "org.phantom.app"
         minSdk = 24          // Android 7.0+: the cheap phones PHANTOM is for (and the Nox test device, 7.1)
         targetSdk = 35
-        versionCode = 45
-        versionName = "0.45"
+        versionCode = 46
+        versionName = "0.46"
         buildConfigField("String", "APP_CHECK_DEBUG_TOKEN",
             "\"${localProps.getProperty("phantom.appcheckDebugToken", "")}\"")
     }

@@ -651,10 +651,21 @@ export function startChat(transport) {
     else trStatus("");
   }
 
+  // "Please speak now", in the other person's language: they can't read the English on the screen.
+  const PLEASE_SPEAK = { zh: "请说话", fr: "Parlez maintenant, s'il vous plaît", es: "Hable ahora, por favor",
+    ar: "تفضل بالكلام الآن", hi: "कृपया अब बोलिए", ja: "どうぞ話してください", ko: "지금 말씀하세요", pt: "Fale agora, por favor",
+    ru: "Говорите, пожалуйста", tr: "Lütfen şimdi konuşun", de: "Bitte sprechen Sie jetzt", it: "Parli ora, per favore",
+    th: "กรุณาพูดได้เลย", vi: "Xin mời nói", en: "Please speak now" };
+  const pleaseSpeak = (tag) => PLEASE_SPEAK[tag.slice(0, 2)] || PLEASE_SPEAK.en;
+
   function listenSide(who, run = ++trRun) {
     if (!voice.canListen()) { trStatus("This device can't listen here. Type instead."); return; }
     trListening = who; trNext = who; renderTranslator();
-    trStatus(who === "me" ? `Listening to you · ${ownName(interp.mine)}…` : `Listening to them · ${ownName(interp.theirs)}…`);
+    trStatus(who === "me" ? `Listening to you · ${ownName(interp.mine)}…`
+                          : `🎙 ${pleaseSpeak(interp.theirs)} · ${ownName(interp.theirs)}`);
+    // The other person needs time to understand and answer: keep listening up to 25 s (you: 12 s), restarting
+    // the phone's recogniser whenever it stops on silence. It used to give up after one silence, about 5 s.
+    const patience = who === "me" ? 12_000 : 25_000, since = Date.now();
     let said = "", misses = 0, finished = false, errored = false;
     const start = () => {
       errored = false;
@@ -667,7 +678,11 @@ export function startChat(transport) {
         const failed = ev.type === "error" || (ev.type === "end" && !errored && !said.trim());
         if (ev.type === "error") errored = true;
         if (!failed) return;
-        if (++misses <= 1 && interp.handsFree) { setTimeout(() => { if (run === trRun && !finished) start(); }, 600); return; }
+        // Silence: listen again while there's patience left. A real error (no offline language, no mic) stops at once.
+        const silence = !(ev.type === "error" && ev.text && !/catch that/i.test(ev.text));
+        if (silence && ++misses < 8 && Date.now() - since < patience) {
+          setTimeout(() => { if (run === trRun && !finished) start(); }, 400); return;
+        }
         finished = true; trListening = null; renderTranslator();
         trStatus(ev.type === "error" && ev.text ? ev.text : "Tap a mic to talk.");
       }, sideLang(who));
