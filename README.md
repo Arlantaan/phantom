@@ -45,6 +45,7 @@ with a GPU.
 - **Chrome's built-in AI, offline**: Translator, Language Detector and Summarizer, plus write / simplify / proofread through Gemini Nano. **Prepare for offline** downloads every model and 14 languages (to and from English) in advance.
 - **Streaming answers** and **shared answers**: a question many people ask is answered once.
 - **Stations help each other**: two stations sync questions and answers, and a phone with mobile data can answer for others when no station can.
+- **A map that never needs internet**: the world map is built into the app (countries, towns, main roads, rivers), with your live GPS dot and a compass arrow showing which way you face. A station adds street-level detail (every street, building, pharmacy, police station) for where it stands, prepared by itself and handed to phones over Wi-Fi Direct. The places on the map are also given to Gemini Nano as facts, so it never invents a location.
 
 ## Firebase
 
@@ -85,7 +86,9 @@ Wi-Fi Direct link, each in its own window, then opens the console at http://loca
    Without it, the station still answers with local AI.
 3. `start-phantom.bat demo` starts a clean station with empty data, which is useful for a demo. Your earlier data is left untouched.
 
-**Phones:** build the app from `android/` (Android Studio, or `gradlew assembleDebug`). For the app's own cloud
+**Phones:** first make the world map that is built into the app (about 190 MB, too big for git; a few minutes):
+`.venv\Scripts\python tools/extract_world.py 7 maps/world.pmtiles`. Then build the app from `android/`
+(Android Studio, or `gradlew assembleDebug`). For the app's own cloud
 fallback, add `phantom.appcheckDebugToken=…` to `android/local.properties`. Open the app near the station and
 it links by itself.
 
@@ -102,3 +105,14 @@ it links by itself.
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+## Credits
+
+PHANTOM builds on open data and open source:
+
+- **Map data** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the Open Database License (ODbL).
+- **Map tiles and style**: [Protomaps](https://protomaps.com) (`@protomaps/basemaps`, BSD-3-Clause; PMTiles, BSD-3-Clause).
+- **Map engine**: [MapLibre GL JS](https://maplibre.org) (BSD-3-Clause). **Fonts**: Noto Sans (SIL Open Font License).
+- **Speech recognition on the station**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT) with OpenAI Whisper models (MIT).
+- **QR reading**: jsQR (Apache-2.0).
+- **AI**: Gemini Nano and Gemini through [Firebase AI Logic](https://firebase.google.com/docs/ai-logic).
