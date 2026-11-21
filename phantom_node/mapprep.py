@@ -101,7 +101,7 @@ def prepare(lat: float, lon: float, map_id: str = "", name: str = "Around you") 
                 if osm:
                     break
                 time.sleep(10 * (attempt + 1))
-            build = _tool("build_airport_map")
+            build = _tool("build_map")
             m = build.build(osm or {"elements": []}, {"lat": round(lat, 6), "lon": round(lon, 6), "label": "PHANTOM station"},
                             area_name(osm, lat, lon) if name == "Around you" else name)
             m["note"] = "Map of the area around this station." + ("" if osm else " Places could not be fetched.")

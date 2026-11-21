@@ -104,9 +104,8 @@ chat = startChat({
   },
   async wait() { return { state: "waiting" }; },
   // Maps on the website (no station): "Around you" is live, from this browser's GPS and OpenStreetMap over
-  // the internet (the cloud fallback). A PHANTOM station serves the same map offline. The airport is an example.
-  async maps() { return [{ id: "live", name: "Around you", tiles: true, online: true },
-                         { id: "hamad", name: "Hamad International Airport (demo)", tiles: true, demo: true }]; },
+  // the internet (the cloud fallback). A PHANTOM station serves the same map offline.
+  async maps() { return [{ id: "live", name: "Around you", tiles: true, online: true }]; },
   async map(id) {
     if (id !== "live") { const r = await fetch(`./maps/${id}.json`); return r.ok ? r.json() : null; }
     return liveMap();

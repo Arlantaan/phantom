@@ -554,32 +554,48 @@ def test_station_hears_for_phones_that_cannot(client, monkeypatch):
     assert client.post("/v1/listen", json={"lang": "fr FR; drop", "pcm": "AAAA"}).status_code == 422
 
 
-def test_station_serves_its_map(client):
-    m = client.get("/v1/map", params={"id": "hamad"}).json()
+@pytest.fixture
+def maps(tmp_path, monkeypatch):
+    """A station's own map (where it stands) and a shipped example, in their own folders."""
+    import json
+    own, shipped = tmp_path / "own", tmp_path / "maps"
+    own.mkdir(); shipped.mkdir()
+    def make(d, id, lat, lon):
+        (d / f"{id}.json").write_text(json.dumps({"name": id, "here": {"lat": lat, "lon": lon},
+            "attribution": "Map data © OpenStreetMap contributors (ODbL)", "outlines": [],
+            "places": [{"cat": c, "name": c, "lat": lat, "lon": lon} for c in ("toilets", "prayer", "pharmacy", "police")]}))
+        (d / f"{id}.pmtiles").write_bytes(b"PMTiles" + bytes(120))
+    make(own, "here", 13.44686, -16.71554)
+    make(shipped, "example", 0.5, 0.5)
+    monkeypatch.setattr(node, "MAP_DIRS", [own, shipped])
+    monkeypatch.setattr(node, "STATIC", tmp_path)   # so the shipped folder counts as the examples
+    return own
+
+
+def test_station_serves_its_map(client, maps):
+    m = client.get("/v1/map", params={"id": "here"}).json()
     assert m["here"]["lat"] and m["attribution"].startswith("Map data © OpenStreetMap")
     cats = {p["cat"] for p in m["places"]}
-    assert {"gate", "toilets", "prayer", "pharmacy"} <= cats
+    assert {"toilets", "prayer", "pharmacy"} <= cats
 
 
-def test_station_lists_its_maps_and_serves_offline_tiles(client):
-    maps = client.get("/v1/maps").json()
-    hamad = next(m for m in maps if m["id"] == "hamad")
-    assert hamad["tiles"] is True
-    own = [m["id"] for m in maps if (node.MAP_DIRS[0] / f"{m['id']}.json").is_file()]
-    assert [m["id"] for m in maps][:len(own)] == own   # where the station stands comes before the demos
-    r = client.get("/v1/map/tiles", params={"id": "hamad"})
+def test_station_lists_its_maps_and_serves_offline_tiles(client, maps):
+    listed = client.get("/v1/maps").json()
+    assert [m["id"] for m in listed] == ["here", "example"]    # where the station stands comes first
+    assert listed[0]["tiles"] is True
+    r = client.get("/v1/map/tiles", params={"id": "here"})
     assert r.status_code == 200 and r.content[:7] == b"PMTiles"
     assert client.get("/v1/map", params={"id": "../app"}).status_code == 404     # no paths outside the maps
     assert client.get("/v1/map/tiles", params={"id": "nope"}).status_code == 404
 
 
-def test_map_follows_where_the_phone_is(client, monkeypatch):
+def test_map_follows_where_the_phone_is(client, maps, monkeypatch):
     from phantom_node import mapprep
     asked = []
     monkeypatch.setattr(mapprep, "prepare", lambda lat, lon, **k: asked.append((lat, lon)))
     monkeypatch.setattr(mapprep, "state", {"state": "idle", "lat": None, "lon": None, "error": "", "at": 0.0})
-    hamad = client.get("/v1/map", params={"id": "hamad"}).json()["here"]
-    client.post("/v1/where", json={"lat": hamad["lat"], "lon": hamad["lon"], "acc": 10})
+    here = client.get("/v1/map", params={"id": "here"}).json()["here"]
+    client.post("/v1/where", json={"lat": here["lat"], "lon": here["lon"], "acc": 10})
     assert asked == []                                              # on a map already: nothing to prepare
     client.post("/v1/where", json={"lat": -33.86, "lon": 151.21, "acc": 10})
     assert asked == [(-33.86, 151.21)]                              # somewhere new: the station prepares it

@@ -1,8 +1,8 @@
 """Build a PHANTOM station map from OpenStreetMap data.
 
-    python tools/build_airport_map.py osm.json phantom_node/static/maps/hamad.json
+    python tools/build_map.py osm.json maps/here.json LAT LON "NAME"
 
-`osm.json` is an Overpass API result (`out tags geom`) for the airport area. The output is small, readable
+`osm.json` is an Overpass API result (`out tags geom`) for the area around the station (an airport, a town). The output is small, readable
 JSON: building outlines, places by category, where the station stands ("You are here"), the data credit.
 Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
 """
@@ -99,25 +99,15 @@ def build(osm: dict, here: dict, name: str) -> dict:
         places.append(p)
     outlines.sort(key=lambda o: o["kind"] != "terminal")   # buildings first in the file, terminals drawn on top
     return {"name": name, "here": here, "attribution": "Map data © OpenStreetMap contributors (ODbL)",
-            "note": "Demo map. PHANTOM is not affiliated with the airport.", "outlines": outlines, "places": places}
+            "note": "Map of the area around this station.", "outlines": outlines, "places": places}
 
 
 if __name__ == "__main__":
-    # python tools/build_airport_map.py OSM.json OUT.json                  -> the Hamad demo (station by the Lamp Bear)
-    # python tools/build_airport_map.py OSM.json OUT.json LAT LON "NAME"   -> any place; the station stands at LAT, LON
+    # python tools/build_map.py OSM.json OUT.json LAT LON "NAME"   -> the map around LAT, LON (where the station stands)
     src, dst = sys.argv[1], sys.argv[2]
     osm = json.load(open(src, encoding="utf8"))
-    if len(sys.argv) >= 6:
-        here = {"lat": float(sys.argv[3]), "lon": float(sys.argv[4]), "label": "PHANTOM station"}
-        name = sys.argv[5]
-    else:
-        # The demo station stands in the central hall, by the big "Lamp Bear" artwork that everyone knows.
-        bear = next((centre(e) for e in osm["elements"] if "Lamp Bear" in (e.get("tags", {}).get("name") or "")), None)
-        here = {"lat": round(bear[0], 6), "lon": round(bear[1], 6), "label": "PHANTOM station · central hall, by the Lamp Bear"}             if bear else {"lat": 25.2609, "lon": 51.6138, "label": "PHANTOM station"}
-        name = "Hamad International Airport (demo)"
-    m = build(osm, here, name)
-    if len(sys.argv) >= 6:
-        m["note"] = "Map of the area around this station."
+    here = {"lat": float(sys.argv[3]), "lon": float(sys.argv[4]), "label": "PHANTOM station"}
+    m = build(osm, here, sys.argv[5])
     json.dump(m, open(dst, "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
     from collections import Counter
     print(len(m["outlines"]), "outlines,", len(m["places"]), "places:", dict(Counter(p["cat"] for p in m["places"])))
