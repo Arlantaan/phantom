@@ -71,6 +71,18 @@ class Node private constructor(private val ctx: Context) {
     /** The offline map tiles live in files/maps; the chat's map reads them through the app's own page origin. */
     fun tilesFile(id: String) = java.io.File(java.io.File(ctx.filesDir, "maps").apply { mkdirs() }, "${safeId(id)}.pmtiles")
     fun fetchTiles(id: String) { if (tilesFile(id).length() == 0L) background("tiles-${safeId(id)}") { link.download("/v1/map/tiles?id=${safeId(id)}", tilesFile(id)) } }
+    /** The world map built into the app (towns, main roads, rivers, lakes: zoom 7, ~190 MB). Stored
+     *  uncompressed inside the APK, so it is read in place, piece by piece: no copy, no station, no internet. */
+    private val worldFd by lazy { runCatching { ctx.assets.openFd("web/maps/world7.pmtiles") }.getOrNull() }
+    private val worldChannel by lazy { worldFd?.let { java.io.FileInputStream(it.fileDescriptor).channel } }
+    fun hasWorld() = worldFd != null
+    @Synchronized fun readWorld(offset: Long, length: Int): ByteArray? {
+        val fd = worldFd ?: return null; val ch = worldChannel ?: return null
+        val buf = java.nio.ByteBuffer.allocate(length.coerceIn(0, 16_000_000))
+        var at = fd.startOffset + offset
+        while (buf.hasRemaining()) { val n = ch.read(buf, at); if (n <= 0) break; at += n }
+        return buf.array()
+    }
     fun tilesState(id: String) = when { tilesFile(id).length() > 0 -> "ready"; "tiles-${safeId(id)}" in mapBusy -> "loading"; else -> "none" }
     private fun background(key: String, work: () -> Unit) {
         if (!mapBusy.add(key)) return

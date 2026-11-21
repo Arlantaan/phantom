@@ -97,12 +97,11 @@ const chat = startChat({
     }
     return null;
   },
-  // The world map from the station (towns, main roads, rivers: ~190 MB), fetched once over Wi-Fi Direct and
-  // kept. Until it is here, the map uses the smaller world inside the app.
+  // The world map built into the app (towns, main roads, rivers, lakes worldwide): no station, no internet.
   async worldTiles() {
-    if (app.tilesState("world") !== "ready") { app.fetchTiles("world"); return null; }
-    return { key: "world", getBytes: async (o, n) => {
-      const s = atob(app.readTiles("world", o, n));
+    if (!app.hasWorld()) return null;
+    return { key: "world7", getBytes: async (o, n) => {
+      const s = atob(app.readWorld(o, n));
       const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
       return { data: b.buffer };
     } };

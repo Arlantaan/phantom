@@ -72,12 +72,11 @@ class Bridge(private val node: Node) {
     /** Download the map's offline tiles; tilesState(id) says "loading", "ready" or "none". */
     @JavascriptInterface fun fetchTiles(id: String) = node.fetchTiles(id)
     @JavascriptInterface fun tilesState(id: String): String = node.tilesState(id)
-    /** A piece of a kept map file, base64: the world map (~190 MB) is read piece by piece, never whole. */
-    @JavascriptInterface fun readTiles(id: String, offset: Double, length: Int): String = runCatching {
-        java.io.RandomAccessFile(node.tilesFile(id), "r").use { f ->
-            val buf = ByteArray(length.coerceIn(0, 16_000_000)); f.seek(offset.toLong()); f.readFully(buf)
-            android.util.Base64.encodeToString(buf, android.util.Base64.NO_WRAP)
-        }
+    /** Is the world map built into this app? */
+    @JavascriptInterface fun hasWorld(): Boolean = node.hasWorld()
+    /** A piece of the built-in world map, base64: ~190 MB, read piece by piece, never whole. */
+    @JavascriptInterface fun readWorld(offset: Double, length: Int): String = runCatching {
+        node.readWorld(offset.toLong(), length)?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) } ?: ""
     }.getOrDefault("")
 
     /** The details behind the scenes, for the Stations page. */
