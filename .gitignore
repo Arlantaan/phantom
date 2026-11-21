@@ -14,4 +14,4 @@ data2/
 firebase-debug*.log
 data-demo-*/
 models/
-maps/
+/maps/

@@ -16,8 +16,8 @@ android {
         applicationId = "org.phantom.app"
         minSdk = 24          // Android 7.0+: the cheap phones PHANTOM is for (and the Nox test device, 7.1)
         targetSdk = 35
-        versionCode = 53
-        versionName = "0.53"
+        versionCode = 54
+        versionName = "0.54"
         buildConfigField("String", "APP_CHECK_DEBUG_TOKEN",
             "\"${localProps.getProperty("phantom.appcheckDebugToken", "")}\"")
     }
@@ -28,7 +28,8 @@ android {
 
 val copyWebChat = tasks.register<Copy>("copyWebChat") {
     from("../../phantom_node/static") { include("chat.js", "chat.css", "phantom.css", "md.js", "vendor/jsQR.js", "brand/icon-192.png",
-            "vendor/maplibre-gl.js", "vendor/maplibre-gl.css", "vendor/pmtiles.js", "vendor/basemaps.js", "vendor/fonts/**") }
+            "vendor/maplibre-gl.js", "vendor/maplibre-gl.css", "vendor/pmtiles.js", "vendor/basemaps.js", "vendor/fonts/**",
+            "maps/world5.pmtiles") }   // the world map inside the app: never a blank map, anywhere
     into(file("build/generated/web-chat/web"))
 }
 tasks.named("preBuild") { dependsOn(copyWebChat) }

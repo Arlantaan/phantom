@@ -97,6 +97,16 @@ const chat = startChat({
     }
     return null;
   },
+  // The world map from the station (towns, main roads, rivers: ~190 MB), fetched once over Wi-Fi Direct and
+  // kept. Until it is here, the map uses the smaller world inside the app.
+  async worldTiles() {
+    if (app.tilesState("world") !== "ready") { app.fetchTiles("world"); return null; }
+    return { key: "world", getBytes: async (o, n) => {
+      const s = atob(app.readTiles("world", o, n));
+      const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+      return { data: b.buffer };
+    } };
+  },
   async wait(id, have = 0) {   // long poll, like the station's: up to 15 s; back at once with new words
     for (let i = 0; i < 60; i++) {
       const s = json(app.state(id));

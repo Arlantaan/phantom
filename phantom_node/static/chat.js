@@ -807,7 +807,8 @@ export function startChat(transport) {
   const MAP_WORDS = ["You are here", "Search: gate C15, pharmacy, toilets…", "Search: pharmacy, police, food…", "Nearest", "min walk", "level",
     "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west", "Gate", "Loading the station's map…",
     "This station has no map.", "No match. Try a gate number like C15, or tap a button above.", "Live GPS", "At the station",
-    "Preparing the map for where you are…"];
+    "Preparing the map for where you are…", "World map", "Kept on this phone, works with no internet. Street detail where a PHANTOM station prepared it.",
+    "Finding you by satellite… (no internet needed; quicker outdoors)"];
   // The station's own area first; a map is remembered only when the person picks it themselves.
   let mapId = store.get("phantom-map-choice", null), mapList = null;
   let mapData = null, mapCat = null, mapPick = null, mapQuery = "", mapView = null;
@@ -824,15 +825,24 @@ export function startChat(transport) {
       if (cover) mapId = cover.id;
       // Never a demo map by default: the map of where you are, else the station's own area. A demo (the
       // airport example) only when the person picks it.
-      if (!mapId || (mapList?.length && !mapList.some((m) => m.id === mapId)))
-        mapId = (gps && covering(gps)?.id) || mapList?.find((m) => !m.demo)?.id || null;
-      if (!mapId) { mapLoading = false; if (view === "map") renderMap(true); return; }
+      // Your live GPS somewhere no station map covers (another town, the desert): the world map, centred on you.
+      const elsewhere = gps && gps.acc < 300 && !covering(gps) && !store.get("phantom-map-choice", null)
+        && !mapList?.some((m) => m.online);   // the website's live map already follows you
+
+      if (!mapId || elsewhere || (mapList?.length && !mapList.some((m) => m.id === mapId)))
+        mapId = (gps && covering(gps)?.id) || (elsewhere ? null : mapList?.find((m) => !m.demo)?.id) || null;
+      if (!mapId) { mapLoading = false; if (gps) mapData = worldMap(gps); if (view === "map") renderMap(true); return; }
       const m = await transport.map(mapId);
       if (m?.places) { mapData = m; mapCat = null; mapErr = ""; if (!m.online) store.set(`phantom-map-${mapId}`, m); }
-    } catch (e) { mapErr = String(e?.message || ""); }
+    } catch (e) { mapErr = String(e?.message || ""); if (gps) { mapId = null; mapData = worldMap(gps); } }
     mapLoading = false;
     if (view === "map") renderMap(true);
   }
+  // The world map: every country, coastline, city and main road, kept on the phone (no internet ever). Under
+  // every map, and on its own wherever no station has prepared street-level detail.
+  const worldMap = (g) => ({ id: "world", world: true, name: T("World map"), here: { lat: g.lat, lon: g.lon, label: "You" },
+    outlines: [], places: [], attribution: "Map data © OpenStreetMap contributors · Protomaps",
+    note: T("Kept on this phone, works with no internet. Street detail where a PHANTOM station prepared it.") });
   async function translateMapWords() {   // once per language, then kept on the phone
     const lang = mapLang();
     if (lang === "en") { mapWords = null; return; }
@@ -864,7 +874,7 @@ export function startChat(transport) {
   }
   // You are here: the phone's own GPS (satellites, no internet) when it has a fix on this map; otherwise the
   // station, which a phone linked over Wi-Fi Direct is within about 50 m of (and indoors, GPS often fails).
-  const onThisMap = (g) => g && g.acc < 150 && metres(mapData.here, g) < 6000;
+  const onThisMap = (g) => g && g.acc < 150 && (mapData.world || metres(mapData.here, g) < 6000);
   const herePos = () => (onThisMap(gps) ? gps : mapData.here);
   function startGps() {
     startCompass();
@@ -874,6 +884,8 @@ export function startChat(transport) {
       gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
       // walking (over ~1 m/s) with no compass: point the way you're going
       if (!nativeCompass && facing === null && p.coords.speed > 1 && p.coords.heading != null) setFacing(p.coords.heading);
+      // the first satellite fix with no station map yet (or no station at all): the world map, around you
+      if (view === "map" && !mapData && !mapLoading && (!mapId || mapErr)) { mapId = null; mapErr = ""; mapData = worldMap(gps); renderMap(true); return; }
       followGps();
       if (view === "map" && mapData) { if (was !== onThisMap(gps)) listMap(false); else updateHere(); }
     }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
@@ -982,15 +994,42 @@ export function startChat(transport) {
     tilesAdded.add(id);
     return true;
   }
+  // The world under every map: the station's (towns and main roads, zoom 7) once this phone has it, else the
+  // one inside PHANTOM (countries and cities, zoom 5). Zoom in past its detail and the engine magnifies it,
+  // so the map is never blank, anywhere on Earth, with no internet.
+  let worldKey = null;
+  async function worldFor() {
+    let src = await transport.worldTiles?.().catch(() => null);
+    if (!src && worldKey) return worldKey;
+    if (!src) {
+      const r = await fetch(new URL("./maps/world5.pmtiles", import.meta.url)).catch(() => null);
+      if (!r?.ok) return null;
+      const buf = await r.arrayBuffer();
+      src = { key: "world5", getBytes: async (o, n) => ({ data: buf.slice(o, o + n) }) };
+    }
+    if (worldKey === src.key || tilesAdded.has(src.key)) return (worldKey = src.key);
+    if (!pm) { pm = new pmtiles.Protocol(); maplibregl.addProtocol("pmtiles", pm.tile); }
+    pm.add(new pmtiles.PMTiles({ getKey: () => src.key, getBytes: src.getBytes }));
+    tilesAdded.add(src.key);
+    return (worldKey = src.key);
+  }
   async function startSlickMap() {
     const box = $("#map-box"), id = mapId;
     if (!box || !(await loadEngine()) || view !== "map" || id !== mapId) return;
     const online = !!mapData.online;   // the website with no station: live tiles over the internet (cloud fallback)
-    if (!online && (!transport.mapTiles || !(await tilesFor(id)) || view !== "map" || id !== mapId)) return;
+    const world = online ? null : await worldFor();
+    const local = !online && !mapData.world && transport.mapTiles && (await tilesFor(id));
+    if (view !== "map" || id !== mapId || (!online && !world && !local)) return;
     if (ml) { ml.remove(); ml = null; }
     const lang = /^(en|fr|es|pt|de|it|tr|vi|ar|ru)$/.test(mapLang()) ? mapLang() : "en";
-    const base = basemaps.layers("protomaps", basemaps.namedFlavor("dark"), { lang })
-      .filter((l) => !(l.layout && l.layout["icon-image"]));   // no icon sprites offline: our own markers instead
+    const layersFor = (src, prefix) => basemaps.layers(src, basemaps.namedFlavor("dark"), { lang })
+      // No icon sprites offline (our own markers instead): a layer that is only an icon goes, a label keeps its text.
+      .filter((l) => !(l.layout?.["icon-image"] && !l.layout["text-field"]))
+      .map((l) => ({ ...l, id: prefix + l.id, ...(l.layout?.["icon-image"] ? { layout: Object.fromEntries(
+        Object.entries(l.layout).filter(([k]) => !k.startsWith("icon-") && k !== "text-variable-anchor-offset")) } : {}) }));
+    // The world first, street detail on top (its land and water cover the coarser world where it exists).
+    const base = [...(world ? layersFor("world", "w-") : []),
+                  ...(local ? layersFor("protomaps", "").filter((l) => !(world && l.type === "background")) : [])];
     box.querySelector("svg")?.remove();
     box.classList.add("slick");
     const h = herePos();
@@ -1002,11 +1041,13 @@ export function startChat(transport) {
         layers: [{ id: "osm", type: "raster", source: "osm", paint: { "raster-brightness-min": 0.92, "raster-brightness-max": 0.08,
           "raster-saturation": -0.55, "raster-contrast": 0.15, "raster-hue-rotate": 180 } }] }
       : { version: 8, glyphs: VENDOR + "fonts/{fontstack}/{range}.pbf",
-        sources: { protomaps: { type: "vector", url: `pmtiles://${id}`, attribution: "© OpenStreetMap contributors · Protomaps" } }, layers: base },
-      center: [h.lon, h.lat], zoom: 15.5, maxZoom: 19.5, dragRotate: true,
+        sources: { ...(world ? { world: { type: "vector", url: `pmtiles://${world}`, attribution: "© OpenStreetMap contributors · Protomaps" } } : {}),
+                   ...(local ? { protomaps: { type: "vector", url: `pmtiles://${id}`, attribution: "© OpenStreetMap contributors · Protomaps" } } : {}) },
+        layers: base },
+      center: [h.lon, h.lat], zoom: local || online ? 15.5 : 9.5, maxZoom: 19.5, dragRotate: true,
       // Font folders have no spaces ("Noto-Sans-Regular"): Android's in-app file server and plain hosts read them reliably.
       transformRequest: (url, type) => (type === "Glyphs" ? { url: url.replace(/%20|\s/g, "-") } : undefined) });
-    mlFor = id;
+    mlFor = id; window.phantomMapView = ml;   // for tests
     ml.on("load", () => {
       ml.addSource("ph-route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       ml.addSource("ph-places", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -1097,7 +1138,7 @@ export function startChat(transport) {
     if (!mapData) {
       const waiting = mapList && !mapId;   // the list came, but no map of where you are yet
       page.innerHTML = `<div class="map-empty">${icon("map")}<p>${esc(!transport.map ? T("This station has no map.")
-        : mapErr ? mapErr : waiting ? T("Preparing the map for where you are…") : T("Loading the station's map…"))}</p>` +
+        : mapErr ? mapErr : waiting ? T("Finding you by satellite… (no internet needed; quicker outdoors)") : T("Loading the station's map…"))}</p>` +
         (waiting && mapList.length ? `<p class="map-credit">${mapList.map((m) => `<button type="button" class="tr-link" data-open="${esc(m.id)}">${esc(m.name)}</button>`).join(" · ")}</p>` : "") + `</div>`;
       page.querySelectorAll("button[data-open]").forEach((b) => { b.onclick = () => { store.set("phantom-map-choice", b.dataset.open); switchMap(b.dataset.open); }; });
       startGps();
@@ -1113,7 +1154,8 @@ export function startChat(transport) {
     if (!mapWords && mapLang() !== "en") translateMapWords();
     if (!page.querySelector("#map-ui") || redraw || mlFor !== mapId && ml) {
       if (ml) { ml.remove(); ml = null; mlFor = null; hereMarker = null; }
-      const switcher = mapList?.length > 1 ? `<select id="map-pick" class="map-switch">${mapList.map((m) =>
+      const switcher = mapList?.length > (mapData.world ? 0 : 1) ? `<select id="map-pick" class="map-switch">` +
+        (mapData.world ? `<option value="" selected>${esc(mapData.name)}</option>` : "") + `${mapList.map((m) =>
         `<option value="${esc(m.id)}"${m.id === mapId ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select>` : `<b>${esc(mapData.name)}</b>`;
       page.innerHTML = `<div id="map-ui" class="map">` +
         `<div class="map-head">${switcher}<span id="map-live">📍 ${esc(T("At the station"))}</span></div>` +
@@ -1129,6 +1171,7 @@ export function startChat(transport) {
       q.value = mapQuery;
       q.oninput = () => { mapQuery = q.value; mapPick = null; listMap(true); };
       page.querySelector("#map-pick")?.addEventListener("change", (e) => {
+        if (!e.target.value) return;
         mapId = e.target.value; mapData = store.get(`phantom-map-${mapId}`, null); mapPick = null; mapQuery = ""; mapCat = null; mapView = null;
         store.set("phantom-map-choice", mapId); renderMap(true);
       });
@@ -1140,7 +1183,7 @@ export function startChat(transport) {
         const b = e.target.closest("button[data-z]"); if (!b) return;
         const h = herePos();
         if (ml) {
-          if (b.dataset.z === "home") { mapPick = null; ml.easeTo({ center: [h.lon, h.lat], zoom: 17, bearing: 0 }); listMap(false); }
+          if (b.dataset.z === "home") { mapPick = null; ml.easeTo({ center: [h.lon, h.lat], zoom: mapData.world ? 9.5 : 17, bearing: 0 }); listMap(false); }
           else ml.zoomTo(ml.getZoom() + (b.dataset.z === "in" ? 1 : -1));
           return;
         }
@@ -1169,7 +1212,7 @@ export function startChat(transport) {
       `<button type="button" class="map-row${p === mapPick ? " on" : ""}" data-i="${i}"><span class="map-ic">${catOf(p.cat)?.[2] || "📍"}</span>` +
       `<span class="t"><b>${esc(placeName(p))}</b><span class="sub">${esc(howFar(p))}${p.level ? ` · ${esc(T("level"))} ${esc(p.level)}` : ""}` +
       `${areaOf(p) ? ` · ${esc(areaOf(p))}` : ""}${p.hours ? ` · ${esc(p.hours)}` : ""}</span></span></button>`).join("")
-      : `<p class="side-empty">${esc(T("No match. Try a gate number like C15, or tap a button above."))}</p>`;
+      : mapData.world ? "" : `<p class="side-empty">${esc(T("No match. Try a gate number like C15, or tap a button above."))}</p>`;
     if (refit && near.length && near.length === 1 && !mapPick) mapPick = near[0].p;
     if (slickOverlay(refit, near)) return;
     if (refit && near.length) fitView([here, ...(mapPick ? [mapPick] : near.map((n) => n.p))]);

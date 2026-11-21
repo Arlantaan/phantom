@@ -597,6 +597,15 @@ def vendor_file(name: str):
     return FileResponse(page, media_type="text/css" if name.endswith(".css") else "text/javascript", headers=NO_CACHE)
 
 
+@app.get("/static/maps/{name}")
+def static_map_file(name: str):
+    """The maps that ship with PHANTOM: the world map inside the app (world5.pmtiles) and the demo."""
+    page = (STATIC / "maps" / name).resolve()
+    if page.parent != (STATIC / "maps").resolve() or not page.is_file():
+        raise HTTPException(404)
+    return FileResponse(page, media_type="application/json" if name.endswith(".json") else "application/octet-stream")
+
+
 @app.get("/")
 def dashboard():
     page = STATIC / "index.html"
