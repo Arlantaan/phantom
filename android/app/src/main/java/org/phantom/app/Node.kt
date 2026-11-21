@@ -230,10 +230,18 @@ class Node private constructor(private val ctx: Context) {
     /** Ask the AI from the chat screen. Returns the question's id at once; the answer arrives in the outbox. */
     fun ask(text: String): String {
         val env = identity.ask(text)
-        mesh.add(env, fromPeer = false)
-        outbox.add(Ask(env.getString("id"), text, env.toString(), "outbox", at = System.currentTimeMillis()))
+        val a = Ask(env.getString("id"), text, env.toString(), "outbox", at = System.currentTimeMillis())
+        outbox.add(a)
         changed()
-        io.execute { if (reachable) flush(); changed() }
+        io.execute {
+            // Local first, as a rule: Gemini Nano on this very phone, when it has it. Nothing leaves the phone.
+            if (ai.nano.ready) ai.nano.answer(ai.prompt(text))?.let { n ->
+                a.answer = n.text; a.route = "own-device"; a.verified = true; a.state = "answered"; outbox.save()
+                changed(); return@execute
+            }
+            mesh.add(env, fromPeer = false)   // else a station's local AI, then the cloud
+            if (reachable) flush(); changed()
+        }
         return env.getString("id")
     }
 
@@ -255,6 +263,10 @@ class Node private constructor(private val ctx: Context) {
         val id = "photo-" + java.util.UUID.randomUUID()
         val p = PhotoAsk(text); photos[id] = p
         io.execute {
+            // Gemini Nano on this phone reads the photo first, when it has it: the photo never leaves the phone.
+            if (ai.nano.ready) ai.nano.answer(ai.prompt(text, jpegB64), jpegB64)?.let { n ->
+                p.answer = n.text; p.route = "own-device"; p.state = "answered"; changed(); return@execute
+            }
             val client = "app-" + identity.id.filter { it.isLetterOrDigit() }.take(30)
             val job = try { link.guestAsk(client, text, jpegB64) }
                       catch (e: Exception) { radio.log("photo to station: ${e.message}"); null }

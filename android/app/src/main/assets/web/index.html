@@ -117,7 +117,18 @@ const chat = startChat({
   page(_, el) {
     const d = json(app.details());
     const row = (ic, k, v) => `<div>${icon(ic)}<span><b>${esc(k)}</b> · ${esc(v)}</span></div>`;
-    el.innerHTML = `<h2>Stations</h2><p class="lead">This phone has no AI of its own. PHANTOM brings it: a station's local AI first, the cloud only when needed.</p>` +
+    // Gemini Nano on this phone (Firebase AI Logic hybrid inference): where the phone has it, it answers first.
+    const NANO = { ready: ["Ready", "device", "Gemini Nano runs on this phone. Questions and photos are answered right here, with no station, no SIM and no data."],
+      downloading: ["Downloading…", "warn", "This phone is fetching Gemini Nano. Meanwhile a station's local AI answers."],
+      downloadable: ["Downloading…", "warn", "This phone is fetching Gemini Nano. Meanwhile a station's local AI answers."],
+      checking: ["Checking…", "muted", ""],
+      unavailable: ["Not on this phone", "muted", "This phone can't run Gemini Nano, so PHANTOM brings it: a station's local AI first, the cloud only when needed."],
+      unsupported: ["Not on this phone", "muted", "Gemini Nano needs Android 8 or newer and a supported phone. PHANTOM uses a station's local AI instead."],
+      off: ["Switched off", "muted", "Gemini Nano was unstable on this phone, so PHANTOM uses a station's local AI instead."] }[d.nano] || ["Not on this phone", "muted", ""];
+    el.innerHTML = `<h2>Stations</h2>` +
+      `<div class="station"><span class="ic">${icon("chip")}</span><div><b>Gemini Nano on this phone</b> <span class="badge ${NANO[1]}">${NANO[0]}</span>` +
+      `<div class="fp">Firebase AI Logic · on-device first, cloud as the fallback</div><p class="lead" style="margin:0">${esc(NANO[2])}</p></div></div>` +
+      `<p class="lead" style="margin-top:14px">${d.nano === "ready" ? "Stations nearby add more: shared answers, maps, the Translator's ears." : "PHANTOM brings AI to this phone: a station's local AI first, the cloud only when needed."}</p>` +
       `<div class="station"><span class="ic">${icon("radio")}</span><div><b>${esc(d.station || "Looking for a station…")}</b> ` +
       `<span class="badge ${d.reachable ? "device" : "warn"}">${d.reachable ? "Connected" : "Searching"}</span>` +
       `<div class="fp">${d.reachable ? `over ${esc(d.via)}${d.viaMs ? ` · ${d.viaMs} ms` : ""}${String(d.via).startsWith("Wi-Fi") ? " (fastest)" : " (Wi-Fi not in reach)"}` : "Questions wait on this phone until a path appears."}</div>` +

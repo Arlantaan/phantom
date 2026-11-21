@@ -46,9 +46,8 @@ class Ai(private val ctx: Context) {
     /** Cloud only: works on every phone with internet. */
     private val cloud: GenerativeModel by lazy { firebaseAi.generativeModel(CLOUD_MODEL) }
 
-    // Phones answer with the cloud model. The on-device (Gemini Nano) library crashed the whole app on
-    // real Android 14 phones without a local model, so it is not shipped; hybrid inference runs in the
-    // operator dashboard (Chrome), where Gemini Nano is available.
+    /** Gemini Nano on this phone, where it has it (hybrid inference, guarded: see Nano.kt). */
+    val nano = Nano(ctx) { firebaseAi }.also { it.start() }
 
     /** The last reason an answer failed, for the diagnostics panel. */
     @Volatile var lastError: String? = null; private set
@@ -80,6 +79,11 @@ class Ai(private val ctx: Context) {
     private fun answerFull(question: String, jpegB64: String? = null): Result {
         val t0 = System.currentTimeMillis()
         val errors = mutableListOf<String>()
+        // 0. Gemini Nano on this phone (hybrid: on-device first; with internet, the SDK's cloud is its fallback).
+        nano.answer(prompt(question, jpegB64), jpegB64, online())?.let { n ->
+            lastError = null
+            return if (n.onDevice) Result(n.text, "on-device", "gemini-nano") else Result(n.text, "cloud", CLOUD_MODEL)
+        }
         // 1. The Firebase AI Logic endpoint called directly: the path proven on real phones. Slow mobile data
         //    gets a long wait and a second try before giving up.
         repeat(2) { attempt ->
@@ -96,6 +100,9 @@ class Ai(private val ctx: Context) {
         throw IllegalStateException(lastError)
     }
 
+    fun prompt(question: String, jpegB64: String? = null) = if (jpegB64 == null) INSTRUCTION + question
+        else INSTRUCTION.removeSuffix("Question: ") + PHOTO_NOTE + "Question: " + question
+
     private fun rest(question: String, jpegB64: String? = null): String {
         val url = java.net.URL("https://firebasevertexai.googleapis.com/v1beta/projects/phantom-251cd/models/$CLOUD_MODEL:generateContent")
         val c = url.openConnection() as java.net.HttpURLConnection
@@ -104,8 +111,7 @@ class Ai(private val ctx: Context) {
         c.setRequestProperty("x-goog-api-key", OPTIONS.apiKey)
         c.setRequestProperty("X-Android-Package", ctx.packageName)
         c.setRequestProperty("X-Firebase-AppCheck", AppCheck.token(app))
-        val prompt = if (jpegB64 == null) INSTRUCTION + question
-                     else INSTRUCTION.removeSuffix("Question: ") + PHOTO_NOTE + "Question: " + question
+        val prompt = prompt(question, jpegB64)
         val parts = org.json.JSONArray().put(org.json.JSONObject().put("text", prompt))
         if (jpegB64 != null) parts.put(org.json.JSONObject().put("inlineData",
             org.json.JSONObject().put("mimeType", "image/jpeg").put("data", jpegB64)))

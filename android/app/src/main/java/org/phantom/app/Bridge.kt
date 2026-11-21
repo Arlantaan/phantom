@@ -33,6 +33,7 @@ class Bridge(private val node: Node) {
             if (p.state != "answered") return JSONObject().put("state", p.state).toString()
             val (route, label) = when (p.route) {
                 "own-cloud" -> "cloud" to "Cloud AI · this phone's data"
+                "own-device" -> "on-device" to "Gemini Nano · on this phone"
                 "on-device" -> "on-device" to "Local AI · via ${station() ?: "a PHANTOM station"}"
                 "cache" -> "cache" to "Shared answer · asked before"
                 else -> "cloud" to "Cloud AI · via ${station() ?: "a PHANTOM station"}"
@@ -50,7 +51,7 @@ class Bridge(private val node: Node) {
             r == "on-device" -> "on-device" to "Local AI · via $at"
             r == "cloud" -> "cloud" to "Cloud AI · via $at"
             r == "own-cloud" -> "cloud" to "Cloud AI · this phone's data"
-            r == "own-device" -> "on-device" to "Local AI · on this phone"
+            r == "own-device" -> "on-device" to "Gemini Nano · on this phone"
             r.startsWith("mesh:") -> r.split(":").let { p ->
                 (if (p.getOrNull(1) == "cloud") "cloud" else "on-device") to
                     "${if (p.getOrNull(1) == "cloud") "Cloud" else "Local"} AI · via PHANTOM phone ${p.getOrNull(2)?.take(8) ?: ""}" }
@@ -91,6 +92,7 @@ class Bridge(private val node: Node) {
             .put("wifiDiag", node.wifiDirect.diag())
             .put("viaMs", if (node.link.via == "Wi-Fi") node.link.wifiMs else node.link.bluetoothMs)
             .put("number", node.identity.id)
+            .put("nano", node.ai.nano.status).put("nanoError", node.ai.nano.lastError)
             .put("bluetooth", node.radio.status)
             .put("linked", node.radio.peerCount)
             .put("internet", when (hops) { 0 -> "this phone"; Radio.UNKNOWN_HOPS -> "none in reach"; 1 -> "1 hop away"; else -> "$hops hops away" })
