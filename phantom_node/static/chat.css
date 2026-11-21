@@ -303,6 +303,15 @@
 .ml-here span { position: absolute; top: 24px; white-space: nowrap; font: 600 12px var(--font); color: #93c5fd;
   text-shadow: 0 0 3px #000, 0 0 3px #000; }
 @keyframes ml-here { 50% { box-shadow: 0 0 0 18px rgba(96, 165, 250, .08); } }
+/* the way you face: a soft beam from the dot, like a compass (shown once the phone knows its heading) */
+.ml-here .cone { position: absolute; left: 50%; top: 50%; width: 0; height: 0; display: none; }
+.ml-here.facing .cone { display: block; }
+.ml-here .cone::before { content: ""; position: absolute; left: -26px; top: -62px; width: 52px; height: 62px;
+  background: radial-gradient(ellipse at 50% 100%, rgba(96, 165, 250, .7), rgba(96, 165, 250, 0) 72%);
+  clip-path: polygon(50% 100%, 0 0, 100% 0); }
+.ml-here .cone::after { content: ""; position: absolute; left: -7px; top: -26px; border: 7px solid transparent;
+  border-bottom: 10px solid #fff; border-top: 0; }
+.ml-here i { position: relative; z-index: 1; }
 .maplibregl-ctrl-attrib { font-size: 10px; }
 .map-box .maplibregl-ctrl-attrib, .map-box .maplibregl-ctrl-attrib.maplibregl-compact { background: rgba(7, 18, 13, .78) !important; color: var(--muted); border-radius: 10px; }
 .map-box .maplibregl-ctrl-attrib a { color: var(--ink-2); }

@@ -867,15 +867,50 @@ export function startChat(transport) {
   const onThisMap = (g) => g && g.acc < 150 && metres(mapData.here, g) < 6000;
   const herePos = () => (onThisMap(gps) ? gps : mapData.here);
   function startGps() {
+    startCompass();
     if (gpsWatch !== null || !navigator.geolocation) return;
     gpsWatch = navigator.geolocation.watchPosition((p) => {
       const was = onThisMap(gps);
       gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
+      // walking (over ~1 m/s) with no compass: point the way you're going
+      if (!nativeCompass && facing === null && p.coords.speed > 1 && p.coords.heading != null) setFacing(p.coords.heading);
       followGps();
       if (view === "map" && mapData) { if (was !== onThisMap(gps)) listMap(false); else updateHere(); }
     }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
   function stopGps() { if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; clearInterval(mapPoll); mapPoll = null; }
+
+  // Which way you are facing: an arrow on the dot, like a compass. All from the phone's own sensors, offline.
+  // The PHANTOM app sends its compass (window.phantomHeading); a browser uses its own compass; when you walk,
+  // the GPS direction of travel fills in.
+  let facing = null, nativeCompass = false, browserCompass = false;
+  function setFacing(deg) {
+    if (deg == null || isNaN(deg)) return;
+    facing = (deg % 360 + 360) % 360;
+    pointArrow();
+  }
+  function pointArrow() {   // only the arrow turns; the label stays upright. Minus the map's own turn.
+    const el = hereMarker?.getElement();
+    if (!el || facing === null) return;
+    el.classList.add("facing");
+    el.querySelector(".cone").style.transform = `rotate(${facing - (ml?.getBearing() || 0)}deg)`;
+  }
+  window.phantomHeading = (deg) => { nativeCompass = true; setFacing(deg); };
+  function startCompass() {
+    if (browserCompass || nativeCompass || typeof DeviceOrientationEvent === "undefined") return;
+    browserCompass = true;
+    const turn = () => (screen.orientation?.angle || 0);
+    const on = (e) => {
+      if (nativeCompass) return;
+      if (e.webkitCompassHeading != null) setFacing(e.webkitCompassHeading + turn());          // iPhone
+      else if (e.absolute && e.alpha != null) setFacing(360 - e.alpha + turn());                 // Android Chrome
+    };
+    if ("ondeviceorientationabsolute" in window) addEventListener("deviceorientationabsolute", on);
+    else if (typeof DeviceOrientationEvent.requestPermission === "function") {   // iPhone asks once, after a tap
+      addEventListener("pointerdown", () => DeviceOrientationEvent.requestPermission()
+        .then((s) => s === "granted" && addEventListener("deviceorientation", on)).catch(() => {}), { once: true });
+    } else addEventListener("deviceorientation", on);
+  }
 
   // The map follows where you are. If none of the station's maps covers your live GPS, the station is told
   // (over Wi-Fi Direct) and, if it is online, it prepares the map around you by itself (1-2 minutes). This
@@ -983,8 +1018,11 @@ export function startChat(transport) {
         "text-size": 13, "text-offset": [0, 1.3], "text-anchor": "top", "text-optional": true },
         paint: { "text-color": ["case", ["get", "pick"], "#fbbf24", "#e9f2ec"], "text-halo-color": "#04130c", "text-halo-width": 1.6 } });
       ml.on("click", "ph-dots", (e) => { const i = e.features?.[0]?.properties?.i; if (i !== undefined) pickPlace(matches()[i]); });
-      const el = document.createElement("div"); el.className = "ml-here"; el.innerHTML = `<i></i><span>${esc(T("You are here"))}</span>`;
+      const el = document.createElement("div"); el.className = "ml-here";
+      el.innerHTML = `<b class="cone"></b><i></i><span>${esc(T("You are here"))}</span>`;
       hereMarker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([h.lon, h.lat]).addTo(ml);
+      ml.on("rotate", pointArrow);   // turn the map with two fingers: the arrow still points the real way
+      pointArrow();
       listMap(true);
     });
   }

@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var node: Node
     private lateinit var web: WebView
     private lateinit var voice: Voice
+    private lateinit var compass: Compass
 
     // The bundled page is served from a private https origin, so the chat's JavaScript modules load normally.
     private val assets by lazy {
@@ -82,6 +83,7 @@ class MainActivity : Activity() {
             }
         }
         voice = Voice(this, web) { lang, pcm -> node.link.hear(lang, pcm) }   // the station hears what this phone can't
+        compass = Compass(this, web)
         web.addJavascriptInterface(voice, "PhantomVoice")   // mic and read-aloud for the chat
         web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
         setContentView(web)
@@ -164,9 +166,10 @@ class MainActivity : Activity() {
             askWifiOn()
             node.wifiDirect.linkNow()   // on screen: link to a station's Wi-Fi now (Android asks "Connect?" once, ever)
         }
+        compass.start()   // which way you face, for the arrow on the map
         node.listener = { web.evaluateJavascript("window.phantomChanged && window.phantomChanged()", null) }
     }
-    override fun onPause() { node.listener = null; super.onPause() }
+    override fun onPause() { node.listener = null; compass.stop(); super.onPause() }
     override fun onDestroy() { voice.close(); web.destroy(); super.onDestroy() }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
