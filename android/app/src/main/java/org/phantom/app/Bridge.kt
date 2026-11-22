@@ -77,6 +77,8 @@ class Bridge(private val node: Node) {
     @JavascriptInterface fun tilesProgress(id: String): Int = node.tilesProgress[id] ?: -1
     /** The world map's download, for the progress bar on the map. */
     @JavascriptInterface fun worldStatus(): String = node.worldStatus()
+    @JavascriptInterface fun fetchWorld() = node.fetchWorld()
+    @JavascriptInterface fun worldKey(): String = node.worldKey()
     /** Is the world map built into this app? */
     @JavascriptInterface fun hasWorld(): Boolean = node.hasWorld()
     /** A piece of the built-in world map, base64: ~190 MB, read piece by piece, never whole. */
@@ -96,7 +98,7 @@ class Bridge(private val node: Node) {
             .put("wifiDiag", node.wifiDirect.diag())
             .put("viaMs", if (node.link.via == "Wi-Fi") node.link.wifiMs else node.link.bluetoothMs)
             .put("number", node.identity.id)
-            .put("world", if (node.tilesFile("world").length() > 0) "ready" else node.tilesProgress["world"]?.let { "$it%" } ?: "small")
+            .put("world", if (node.tilesFile(node.WORLD).length() > 0) "ready" else node.tilesProgress[node.WORLD]?.let { "$it%" } ?: "small")
             .put("nano", node.ai.nano.status).put("nanoError", node.ai.nano.lastError)
             .put("bluetooth", node.radio.status)
             .put("linked", node.radio.peerCount)

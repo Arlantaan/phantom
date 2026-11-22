@@ -75,19 +75,24 @@ class Node private constructor(private val ctx: Context) {
     fun fetchTiles(id: String) {
         val s = safeId(id)
         if (tilesFile(s).length() == 0L) background("tiles-$s") {
-            val world = s == "world"
+            val world = s == WORLD
             if (world) mapNotice(0, null)
             val ok = link.download("/v1/map/tiles?id=$s", tilesFile(s)) { tilesProgress[s] = it; if (world) { worldPct = it; mapNotice(it, null) } }
-            if (world) { worldFailed = !ok; mapNotice(tilesProgress[s] ?: worldPct, ok) }
+            if (world) { worldFailed = !ok; mapNotice(tilesProgress[s] ?: worldPct, ok)
+                // the older zoom 7 map is no longer needed: give the space back
+                if (ok) { tilesFile("world").delete(); java.io.File(tilesFile("world").path + ".part").delete() } }
             tilesProgress.remove(s)
         }
     }
 
+    /** The world map a station hands out: zoom 8 (towns, villages, main and secondary roads; ~570 MB). */
+    val WORLD = "world8"
     @Volatile private var worldPct = 0
     @Volatile private var worldFailed = false
     /** For the map screen's progress bar: {"ready", "pct", "running", "failed"}. */
-    fun worldStatus(): String = org.json.JSONObject().put("ready", hasWorld()).put("pct", tilesProgress["world"] ?: worldPct)
-        .put("running", "tiles-world" in mapBusy).put("failed", worldFailed).toString()
+    fun worldStatus(): String = org.json.JSONObject().put("ready", tilesFile(WORLD).length() > 0).put("key", worldKey())
+        .put("pct", tilesProgress[WORLD] ?: worldPct).put("running", "tiles-$WORLD" in mapBusy).put("failed", worldFailed).toString()
+    fun fetchWorld() = fetchTiles(WORLD)
 
     /** The world map's download in the notification bar: a progress bar, then "ready" (or "paused"). */
     @Volatile private var noticePct = -1
@@ -107,7 +112,7 @@ class Node private constructor(private val ctx: Context) {
                 .setContentTitle("World map from the station · $pct%")
                 .setContentText("Over Wi-Fi Direct, no data. Keep near the station.")
             true -> b.setAutoCancel(true).setContentTitle("World map ready")
-                .setContentText("Towns and main roads everywhere, offline.")
+                .setContentText("Towns, villages and roads everywhere, offline.")
             false -> b.setAutoCancel(true).setContentTitle("World map paused · $pct%")
                 .setContentText("The link to the station dropped. It carries on near a station.")
         }
@@ -120,13 +125,18 @@ class Node private constructor(private val ctx: Context) {
     private val worldAsset by lazy { runCatching { ctx.assets.openFd("web/maps/world7.pmtiles") }.getOrNull() }
     private val worldAssetChannel by lazy { worldAsset?.let { java.io.FileInputStream(it.fileDescriptor).channel } }
     private var worldRaf: java.io.RandomAccessFile? = null
-    fun hasWorld() = tilesFile("world").length() > 0 || worldAsset != null
+    /** The world map on this phone: zoom 8 (WORLD) once it is all here, else an older zoom 7 one. */
+    private fun worldFile() = listOf(tilesFile(WORLD), tilesFile("world")).firstOrNull { it.length() > 0 }
+    fun hasWorld() = worldFile() != null || worldAsset != null
+    /** A name for the world map the screen is showing, so it knows when a better one has arrived. */
+    fun worldKey() = when (worldFile()?.name) { "$WORLD.pmtiles" -> "world8"; null -> if (worldAsset != null) "world7" else "world5"; else -> "world7" }
+    private var worldOpen: java.io.File? = null
     @Synchronized fun readWorld(offset: Long, length: Int): ByteArray? {
         val buf = java.nio.ByteBuffer.allocate(length.coerceIn(0, 16_000_000))
-        val f = tilesFile("world")
-        val (ch, start) = if (f.length() > 0) {
-            val raf = worldRaf ?: java.io.RandomAccessFile(f, "r").also { worldRaf = it }
-            raf.channel to 0L
+        val f = worldFile()
+        val (ch, start) = if (f != null) {
+            if (f != worldOpen) { worldRaf?.close(); worldRaf = java.io.RandomAccessFile(f, "r"); worldOpen = f }
+            worldRaf!!.channel to 0L
         } else (worldAssetChannel ?: return null) to worldAsset!!.startOffset
         var at = start + offset
         while (buf.hasRemaining()) { val n = ch.read(buf, at); if (n <= 0) break; at += n }

@@ -100,10 +100,10 @@ const chat = startChat({
   // The world map (towns, main roads, rivers, lakes worldwide). A station hands it over Wi-Fi Direct once,
   // in pieces that survive a dropped link; until then the small world map inside the app is used.
   // Asked every second while the map is open: shows the bar, and keeps asking the station until it's done.
-  worldStatus() { const s = json(app.worldStatus()); if (!s.ready && !s.running) app.fetchTiles("world"); return s; },
+  worldStatus() { const s = json(app.worldStatus()); if (!s.ready && !s.running) app.fetchWorld(); return s; },
   async worldTiles() {
-    if (!app.hasWorld()) { app.fetchTiles("world"); return null; }
-    return { key: "world7", getBytes: async (o, n) => {
+    if (!app.hasWorld()) { app.fetchWorld(); return null; }
+    return { key: app.worldKey(), getBytes: async (o, n) => {
       const s = atob(app.readWorld(o, n));
       const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
       return { data: b.buffer };
@@ -145,7 +145,7 @@ const chat = startChat({
       row("relay", "Bluetooth", `${d.bluetooth} · ${d.linked} PHANTOM device${d.linked === 1 ? "" : "s"} linked`) +
       row("cloud", "Internet", d.internet) +
       row("share", "Helped others", `${d.answeredForOthers} answered · ${d.carried} carried`) +
-      row("map", "World map", d.world === "ready" ? "towns and roads everywhere, offline"
+      row("map", "World map", d.world === "ready" ? "towns, villages and roads everywhere, offline (zoom 8)"
         : d.world === "small" ? "countries and cities (the full one comes from a station)" : `getting it from the station · ${d.world}`) +
       row("lock", "Your PHANTOM number", d.number) +
       `</div>`;

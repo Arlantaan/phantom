@@ -905,7 +905,7 @@ export function startChat(transport) {
       if (!bar) return;
       if (s.ready) {
         bar.hidden = true;
-        if (worldKey === "world5") { worldKey = null; clearInterval(worldPoll); worldPoll = null; renderMap(true); }
+        if (s.key && worldKey !== s.key) { worldKey = null; clearInterval(worldPoll); worldPoll = null; renderMap(true); }
         return;
       }
       bar.hidden = false;
