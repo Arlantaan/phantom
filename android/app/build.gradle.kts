@@ -16,8 +16,8 @@ android {
         applicationId = "org.phantom.app"
         minSdk = 24          // Android 7.0+: the cheap phones PHANTOM is for (and the Nox test device, 7.1)
         targetSdk = 35
-        versionCode = 56
-        versionName = "0.56"
+        versionCode = 57
+        versionName = "0.57"
         buildConfigField("String", "APP_CHECK_DEBUG_TOKEN",
             // `-Plab`: a build with no token at all, safe to install on remote test-lab phones.
             "\"${if (project.hasProperty("lab")) "" else localProps.getProperty("phantom.appcheckDebugToken", "")}\"")
@@ -31,10 +31,12 @@ android {
 
 val copyWebChat = tasks.register<Copy>("copyWebChat") {
     from("../../phantom_node/static") { include("chat.js", "chat.css", "phantom.css", "md.js", "vendor/jsQR.js", "brand/icon-192.png",
-            "vendor/maplibre-gl.js", "vendor/maplibre-gl.css", "vendor/pmtiles.js", "vendor/basemaps.js", "vendor/fonts/**") }
-    // The world map built into the app (towns, main roads, rivers, lakes; ~190 MB): never a blank map, anywhere,
-    // with no station and no internet. Too big for git: made once with `python tools/extract_world.py 7 maps/world.pmtiles`.
-    if (!project.hasProperty("lab")) from("../../maps") { include("world.pmtiles"); into("maps"); rename { "world7.pmtiles" } }
+            "vendor/maplibre-gl.js", "vendor/maplibre-gl.css", "vendor/pmtiles.js", "vendor/basemaps.js", "vendor/fonts/**",
+            // the small world map inside the app (countries, coastlines, cities; 15 MB): never a blank map
+            "maps/world5.pmtiles") }
+    // The full world map (towns, main roads, rivers; ~190 MB) comes from a station over Wi-Fi Direct, in
+    // resumable pieces. `-PbigWorld` builds it into the APK instead (made with tools/extract_world.py 7).
+    if (project.hasProperty("bigWorld")) from("../../maps") { include("world.pmtiles"); into("maps"); rename { "world7.pmtiles" } }
     into(file("build/generated/web-chat/web"))
 }
 tasks.named("preBuild") { dependsOn(copyWebChat) }

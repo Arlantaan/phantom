@@ -45,7 +45,7 @@ with a GPU.
 - **Chrome's built-in AI, offline**: Translator, Language Detector and Summarizer, plus write / simplify / proofread through Gemini Nano. **Prepare for offline** downloads every model and 14 languages (to and from English) in advance.
 - **Streaming answers** and **shared answers**: a question many people ask is answered once.
 - **Stations help each other**: two stations sync questions and answers, and a phone with mobile data can answer for others when no station can.
-- **A map that never needs internet**: the world map is built into the app (countries, towns, main roads, rivers), with your live GPS dot and a compass arrow showing which way you face. A station adds street-level detail (every street, building, pharmacy, police station) for where it stands, prepared by itself and handed to phones over Wi-Fi Direct. The places on the map are also given to Gemini Nano as facts, so it never invents a location.
+- **A map that never needs internet**: a world map is built into the app (countries and cities), and a station hands every phone the full one (towns, main roads, rivers) over Wi-Fi Direct, with your live GPS dot and a compass arrow showing which way you face. A station adds street-level detail (every street, building, pharmacy, police station) for where it stands, prepared by itself and handed to phones over Wi-Fi Direct. The places on the map are also given to Gemini Nano as facts, so it never invents a location.
 
 ## Firebase
 
@@ -86,9 +86,10 @@ Wi-Fi Direct link, each in its own window, then opens the console at http://loca
    Without it, the station still answers with local AI.
 3. `start-phantom.bat demo` starts a clean station with empty data, which is useful for a demo. Your earlier data is left untouched.
 
-**Phones:** first make the world map that is built into the app (about 190 MB, too big for git; a few minutes):
-`.venv\Scripts\python tools/extract_world.py 7 maps/world.pmtiles`. Then build the app from `android/`
-(Android Studio, or `gradlew assembleDebug`). For the app's own cloud
+**Phones:** build the app from `android/` (Android Studio, or `gradlew assembleDebug`). It carries a small world
+map (countries and cities). The station gives phones the full world map (towns, main roads, rivers; about 190 MB)
+over Wi-Fi Direct, in resumable pieces: make it once on the station with
+`.venv\Scripts\python tools/extract_world.py 7 maps/world.pmtiles`. For the app's own cloud
 fallback, add `phantom.appcheckDebugToken=…` to `android/local.properties`. Open the app near the station and
 it links by itself.
 

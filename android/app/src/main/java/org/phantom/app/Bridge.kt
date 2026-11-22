@@ -73,6 +73,8 @@ class Bridge(private val node: Node) {
     /** Download the map's offline tiles; tilesState(id) says "loading", "ready" or "none". */
     @JavascriptInterface fun fetchTiles(id: String) = node.fetchTiles(id)
     @JavascriptInterface fun tilesState(id: String): String = node.tilesState(id)
+    /** Percent of a map download so far, or -1 when none is running. */
+    @JavascriptInterface fun tilesProgress(id: String): Int = node.tilesProgress[id] ?: -1
     /** Is the world map built into this app? */
     @JavascriptInterface fun hasWorld(): Boolean = node.hasWorld()
     /** A piece of the built-in world map, base64: ~190 MB, read piece by piece, never whole. */
@@ -92,6 +94,7 @@ class Bridge(private val node: Node) {
             .put("wifiDiag", node.wifiDirect.diag())
             .put("viaMs", if (node.link.via == "Wi-Fi") node.link.wifiMs else node.link.bluetoothMs)
             .put("number", node.identity.id)
+            .put("world", if (node.tilesFile("world").length() > 0) "ready" else node.tilesProgress["world"]?.let { "$it%" } ?: "small")
             .put("nano", node.ai.nano.status).put("nanoError", node.ai.nano.lastError)
             .put("bluetooth", node.radio.status)
             .put("linked", node.radio.peerCount)

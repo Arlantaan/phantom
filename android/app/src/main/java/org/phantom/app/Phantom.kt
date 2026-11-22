@@ -395,18 +395,42 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
      * Download a file from the station (the offline map, a few MB) over Wi-Fi Direct or Wi-Fi. Never over
      * Bluetooth: far too slow for megabytes. Written to `dest` only when complete.
      */
-    fun download(path: String, dest: java.io.File): Boolean {
-        val ip = direct()
-        val base = if (ip != null) "http://$ip:8080" else outbox.gateway
-        val c = (if (ip != null) (directNet()?.openConnection(URL(base + path)) ?: open(base + path, pin = false))
-                 else open(base + path)) as HttpURLConnection
-        c.connectTimeout = 3_000; c.readTimeout = 60_000
-        if (c.responseCode != 200) return false
+    fun download(path: String, dest: java.io.File, progress: (Int) -> Unit = {}): Boolean {
+        // In pieces of 2 MB: a dropped link loses one piece, not the whole file, and the next try carries on
+        // from where it stopped (the piece so far is kept in dest.part).
         val part = java.io.File(dest.path + ".part")
-        c.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+        var total = -1L
+        var fails = 0
+        while (total < 0 || part.length() < total) {
+            val from = part.length()
+            try {
+                val ip = direct()
+                val base = if (ip != null) "http://$ip:8080" else outbox.gateway
+                val c = (if (ip != null) (directNet()?.openConnection(URL(base + path)) ?: open(base + path, pin = false))
+                         else open(base + path)) as HttpURLConnection
+                c.connectTimeout = 5_000; c.readTimeout = 30_000
+                c.setRequestProperty("Range", "bytes=$from-${from + PIECE - 1}")
+                when (c.responseCode) {
+                    206 -> total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: return false
+                    200 -> { part.delete(); total = c.contentLengthLong.takeIf { it > 0 } ?: Long.MAX_VALUE }   // no pieces: whole file
+                    416 -> if (from > 0) total = from else return false                                        // already complete
+                    else -> return false
+                }
+                if (part.length() < total) {
+                    c.inputStream.use { input -> java.io.FileOutputStream(part, true).use { input.copyTo(it) } }
+                    if (total == Long.MAX_VALUE) total = part.length()
+                }
+                fails = 0
+                if (total > 0) progress((part.length() * 100 / total).toInt())
+            } catch (e: java.io.IOException) {
+                if (++fails >= 5) return false   // the link went away: keep what we have, carry on next time
+                Thread.sleep(2_000L * fails)
+            }
+        }
         dest.delete()
         return part.renameTo(dest)
     }
+    private val PIECE = 2L * 1024 * 1024
 
     /** `have`: how much of a streaming answer this phone already has; returns early when there is more. */
     fun poll(id: String, waitS: Int, have: Int = -1): JSONObject? {

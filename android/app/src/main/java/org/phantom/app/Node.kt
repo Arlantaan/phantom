@@ -70,16 +70,31 @@ class Node private constructor(private val ctx: Context) {
     fun fetchMap(id: String) = safeId(id).let { s -> background("map-$s") { link.stationMap(s)?.let { mapPrefs.edit().putString("map-$s", it).apply() } } }
     /** The offline map tiles live in files/maps; the chat's map reads them through the app's own page origin. */
     fun tilesFile(id: String) = java.io.File(java.io.File(ctx.filesDir, "maps").apply { mkdirs() }, "${safeId(id)}.pmtiles")
-    fun fetchTiles(id: String) { if (tilesFile(id).length() == 0L) background("tiles-${safeId(id)}") { link.download("/v1/map/tiles?id=${safeId(id)}", tilesFile(id)) } }
-    /** The world map built into the app (towns, main roads, rivers, lakes: zoom 7, ~190 MB). Stored
-     *  uncompressed inside the APK, so it is read in place, piece by piece: no copy, no station, no internet. */
-    private val worldFd by lazy { runCatching { ctx.assets.openFd("web/maps/world7.pmtiles") }.getOrNull() }
-    private val worldChannel by lazy { worldFd?.let { java.io.FileInputStream(it.fileDescriptor).channel } }
-    fun hasWorld() = worldFd != null
+    /** How far each map download has got (percent), for the screen. */
+    val tilesProgress = ConcurrentHashMap<String, Int>()
+    fun fetchTiles(id: String) {
+        val s = safeId(id)
+        if (tilesFile(s).length() == 0L) background("tiles-$s") {
+            link.download("/v1/map/tiles?id=$s", tilesFile(s)) { tilesProgress[s] = it }
+            tilesProgress.remove(s)
+        }
+    }
+
+    /** The world map (towns, main roads, rivers, lakes: zoom 7, ~190 MB). A station hands it over Wi-Fi
+     *  Direct in 2 MB pieces that survive a dropped link; it is then read in place, piece by piece. A build
+     *  may also carry it inside the APK. Until then the small world map inside the app is used. */
+    private val worldAsset by lazy { runCatching { ctx.assets.openFd("web/maps/world7.pmtiles") }.getOrNull() }
+    private val worldAssetChannel by lazy { worldAsset?.let { java.io.FileInputStream(it.fileDescriptor).channel } }
+    private var worldRaf: java.io.RandomAccessFile? = null
+    fun hasWorld() = tilesFile("world").length() > 0 || worldAsset != null
     @Synchronized fun readWorld(offset: Long, length: Int): ByteArray? {
-        val fd = worldFd ?: return null; val ch = worldChannel ?: return null
         val buf = java.nio.ByteBuffer.allocate(length.coerceIn(0, 16_000_000))
-        var at = fd.startOffset + offset
+        val f = tilesFile("world")
+        val (ch, start) = if (f.length() > 0) {
+            val raf = worldRaf ?: java.io.RandomAccessFile(f, "r").also { worldRaf = it }
+            raf.channel to 0L
+        } else (worldAssetChannel ?: return null) to worldAsset!!.startOffset
+        var at = start + offset
         while (buf.hasRemaining()) { val n = ch.read(buf, at); if (n <= 0) break; at += n }
         return buf.array()
     }
