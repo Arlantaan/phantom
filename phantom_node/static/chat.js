@@ -807,10 +807,11 @@ export function startChat(transport) {
   const MAP_WORDS = ["You are here", "Search: gate C15, pharmacy, toilets…", "Search: pharmacy, police, food…", "Nearest", "min walk", "level",
     "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west", "Gate", "Loading the station's map…",
     "This station has no map.", "No match. Try a gate number like C15, or tap a button above.", "Live GPS", "At the station",
-    "Preparing the map for where you are…", "World map", "Kept on this phone, works with no internet. Street detail where a PHANTOM station prepared it.",
+    "Preparing the map for where you are…", "World map", "Offline map", "Wave the phone in a figure 8", "Kept on this phone, works with no internet. Street detail where a PHANTOM station prepared it.",
     "Finding you by satellite… (no internet needed; quicker outdoors)"];
   // The station's own area first; a map is remembered only when the person picks it themselves.
-  let mapId = store.get("phantom-map-choice", null), mapList = null;
+  let mapId = null, mapList = null;   // the map follows your GPS; no picking areas by name
+  store.set("phantom-map-choice", null);
   let mapData = null, mapCat = null, mapPick = null, mapQuery = "", mapView = null;
   let mapWords = null, mapLoading = false, gps = null, gpsWatch = null, mapErr = "";
   const mapLang = () => (interp.mine || MY).slice(0, 2).toLowerCase();
@@ -821,12 +822,12 @@ export function startChat(transport) {
     mapLoading = true;
     try {
       if (transport.maps) mapList = await transport.maps();
-      const cover = gps && !store.get("phantom-map-choice", null) && covering(gps);
+      const cover = gps && covering(gps);
       if (cover) mapId = cover.id;
       // Never a demo map by default: the map of where you are, else the station's own area. A demo (the
       // airport example) only when the person picks it.
       // Your live GPS somewhere no station map covers (another town, the desert): the world map, centred on you.
-      const elsewhere = gps && gps.acc < 300 && !covering(gps) && !store.get("phantom-map-choice", null)
+      const elsewhere = gps && gps.acc < 300 && !covering(gps)
         && !mapList?.some((m) => m.online);   // the website's live map already follows you
 
       if (!mapId || elsewhere || (mapList?.length && !mapList.some((m) => m.id === mapId)))
@@ -895,19 +896,24 @@ export function startChat(transport) {
   // Which way you are facing: an arrow on the dot, like a compass. All from the phone's own sensors, offline.
   // The PHANTOM app sends its compass (window.phantomHeading); a browser uses its own compass; when you walk,
   // the GPS direction of travel fills in.
-  let facing = null, nativeCompass = false, browserCompass = false;
-  function setFacing(deg) {
+  let facing = null, nativeCompass = false, browserCompass = false, turned = null, rough = false;
+  function setFacing(deg, bad = false) {
     if (deg == null || isNaN(deg)) return;
-    facing = (deg % 360 + 360) % 360;
+    facing = (deg % 360 + 360) % 360; rough = bad;
     pointArrow();
   }
   function pointArrow() {   // only the arrow turns; the label stays upright. Minus the map's own turn.
     const el = hereMarker?.getElement();
     if (!el || facing === null) return;
     el.classList.add("facing");
-    el.querySelector(".cone").style.transform = `rotate(${facing - (ml?.getBearing() || 0)}deg)`;
+    el.classList.toggle("rough", rough);   // the compass needs calibrating: say so, don't point wrongly with confidence
+    el.querySelector("span").textContent = T(rough ? "Wave the phone in a figure 8" : "You are here");
+    // Turn the short way round (350° to 10° is 20°, not a full spin back), gliding between readings.
+    const want = facing - (ml?.getBearing() || 0);
+    turned = turned === null ? want : turned + ((want - turned) % 360 + 540) % 360 - 180;
+    el.querySelector(".cone").style.transform = `rotate(${turned}deg)`;
   }
-  window.phantomHeading = (deg) => { nativeCompass = true; setFacing(deg); };
+  window.phantomHeading = (deg, bad) => { nativeCompass = true; setFacing(deg, !!bad); };
   function startCompass() {
     if (browserCompass || nativeCompass || typeof DeviceOrientationEvent === "undefined") return;
     browserCompass = true;
@@ -934,7 +940,7 @@ export function startChat(transport) {
     const cover = covering(gps);
     if (cover) {
       preparingFor = null;
-      if (cover.id !== mapId && !store.get("phantom-map-choice", null)) switchMap(cover.id);
+      if (cover.id !== mapId) switchMap(cover.id);
       return;
     }
     preparingFor = gps;
@@ -1138,9 +1144,7 @@ export function startChat(transport) {
     if (!mapData) {
       const waiting = mapList && !mapId;   // the list came, but no map of where you are yet
       page.innerHTML = `<div class="map-empty">${icon("map")}<p>${esc(!transport.map ? T("This station has no map.")
-        : mapErr ? mapErr : waiting ? T("Finding you by satellite… (no internet needed; quicker outdoors)") : T("Loading the station's map…"))}</p>` +
-        (waiting && mapList.length ? `<p class="map-credit">${mapList.map((m) => `<button type="button" class="tr-link" data-open="${esc(m.id)}">${esc(m.name)}</button>`).join(" · ")}</p>` : "") + `</div>`;
-      page.querySelectorAll("button[data-open]").forEach((b) => { b.onclick = () => { store.set("phantom-map-choice", b.dataset.open); switchMap(b.dataset.open); }; });
+        : mapErr ? mapErr : waiting ? T("Finding you by satellite… (no internet needed; quicker outdoors)") : T("Loading the station's map…"))}</p>` + `</div>`;
       startGps();
       // Load once. After a failure (location not allowed, no station) wait for the person: retrying at once
       // would loop forever and freeze the page.
@@ -1154,9 +1158,8 @@ export function startChat(transport) {
     if (!mapWords && mapLang() !== "en") translateMapWords();
     if (!page.querySelector("#map-ui") || redraw || mlFor !== mapId && ml) {
       if (ml) { ml.remove(); ml = null; mlFor = null; hereMarker = null; }
-      const switcher = mapList?.length > (mapData.world ? 0 : 1) ? `<select id="map-pick" class="map-switch">` +
-        (mapData.world ? `<option value="" selected>${esc(mapData.name)}</option>` : "") + `${mapList.map((m) =>
-        `<option value="${esc(m.id)}"${m.id === mapId ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select>` : `<b>${esc(mapData.name)}</b>`;
+      // One map, no area names: the world everywhere, street detail drawn on top wherever a station prepared it.
+      const switcher = `<b>${esc(T("Offline map"))}</b>`;
       page.innerHTML = `<div id="map-ui" class="map">` +
         `<div class="map-head">${switcher}<span id="map-live">📍 ${esc(T("At the station"))}</span></div>` +
         `<input id="map-q" class="map-q" type="search" autocomplete="off" placeholder="${esc(T(mapData.places.some((p) => p.cat === "gate") ? "Search: gate C15, pharmacy, toilets…" : "Search: pharmacy, police, food…"))}">` +
@@ -1170,11 +1173,6 @@ export function startChat(transport) {
       const q = page.querySelector("#map-q");
       q.value = mapQuery;
       q.oninput = () => { mapQuery = q.value; mapPick = null; listMap(true); };
-      page.querySelector("#map-pick")?.addEventListener("change", (e) => {
-        if (!e.target.value) return;
-        mapId = e.target.value; mapData = store.get(`phantom-map-${mapId}`, null); mapPick = null; mapQuery = ""; mapCat = null; mapView = null;
-        store.set("phantom-map-choice", mapId); renderMap(true);
-      });
       page.querySelector("#map-cats").onclick = (e) => {
         const b = e.target.closest("button[data-cat]"); if (!b) return;
         mapCat = b.dataset.cat; mapQuery = ""; q.value = ""; mapPick = null; listMap(true);

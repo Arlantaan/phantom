@@ -305,7 +305,8 @@
 @keyframes ml-here { 50% { box-shadow: 0 0 0 18px rgba(96, 165, 250, .08); } }
 /* the way you face: a soft beam from the dot, like a compass (shown once the phone knows its heading) */
 .ml-here .cone { position: absolute; left: 50%; top: 50%; width: 0; height: 0; display: none; }
-.ml-here.facing .cone { display: block; }
+.ml-here.facing .cone { display: block; transition: transform .25s linear; }
+.ml-here.rough .cone { opacity: .45; }
 .ml-here .cone::before { content: ""; position: absolute; left: -26px; top: -62px; width: 52px; height: 62px;
   background: radial-gradient(ellipse at 50% 100%, rgba(96, 165, 250, .7), rgba(96, 165, 250, 0) 72%);
   clip-path: polygon(50% 100%, 0 0, 100% 0); }

@@ -17,11 +17,13 @@ class Compass(private val activity: Activity, private val web: WebView) : Sensor
         ?: sensors.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
     private val m = FloatArray(9)
     private val r = FloatArray(9)
-    private val o = FloatArray(3)
-    private var sent = -999f
+    private var east = 0.0
+    private var north = 0.0
+    private var sent = -999.0
     private var sentAt = 0L
+    private var rough = false
 
-    fun start() { rotation?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) } }
+    fun start() { rotation?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) } }
     fun stop() { sensors.unregisterListener(this) }
 
     override fun onSensorChanged(e: SensorEvent) {
@@ -35,13 +37,21 @@ class Compass(private val activity: Activity, private val web: WebView) : Sensor
             else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
         }
         SensorManager.remapCoordinateSystem(m, x, y, r)
-        SensorManager.getOrientation(r, o)
-        val deg = ((Math.toDegrees(o[0].toDouble()) + 360) % 360).toFloat()
+        // Where you face = the top of the phone plus the back of the phone, both flattened onto the ground.
+        // Flat in the hand the top points ahead; held up to look at it the back points ahead; tilted in
+        // between both point the same way. (getOrientation flips and spins when the phone is upright.)
+        val e1 = (r[1] - r[2]).toDouble(); val n1 = (r[4] - r[5]).toDouble()
+        val len = Math.hypot(e1, n1); if (len < 1e-3) return
+        // Smooth out the sensor's shiver: follow real turns, ignore the jitter.
+        val k = 0.12
+        east += k * (e1 / len - east); north += k * (n1 / len - north)
+        val deg = (Math.toDegrees(Math.atan2(east, north)) + 360) % 360
         val now = System.currentTimeMillis()
         var diff = abs(deg - sent); if (diff > 180) diff = 360 - diff
-        if (diff < 2f || now - sentAt < 80) return   // smooth and light: only real turns, ~12 per second at most
-        sent = deg; sentAt = now
-        web.evaluateJavascript("window.phantomHeading && window.phantomHeading(${deg.toInt()})", null)
+        val bad = e.accuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW
+        if ((diff < 3 || now - sentAt < 100) && bad == rough) return
+        sent = deg; sentAt = now; rough = bad
+        web.evaluateJavascript("window.phantomHeading && window.phantomHeading(${deg.toInt()}, ${bad})", null)
     }
 
     override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {}
