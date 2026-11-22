@@ -93,7 +93,8 @@ async def main():
         lambda s, e: loop.call_soon_threadsafe(lambda: asyncio.ensure_future(accept(e.get_connection_request()))))
     log.info("PHANTOM Wi-Fi Direct is up: group %r, accepting phones by push-button; station addresses: %s",
              SSID, ", ".join(addresses()))
-    seen = addresses()
+    seen = addresses()      # the addresses at the last (re)start
+    changed_at = None       # when the current change was first noticed
     try:
         while True:
             await asyncio.sleep(10)
@@ -101,14 +102,21 @@ async def main():
             if pub.status != Status.STARTED:
                 log.info("Wi-Fi Direct stopped (%s): starting it again", Status(pub.status).name)
                 pub = publisher()
-            elif now != seen:
-                # The laptop joined another network (or lost one). Windows keeps saying STARTED, but phones
-                # stop finding the station until the advertisement is started again: so start it again.
+                seen, changed_at = now, None
+            elif now == seen:
+                changed_at = None
+            elif changed_at is None:
+                changed_at = loop.time()
+            elif loop.time() - changed_at >= 60:
+                # The laptop really moved to another network (a change that lasted a minute). Windows keeps
+                # saying STARTED, but phones stop finding the station until the advertisement starts again.
+                # A hotspot that drops and comes back every few seconds is ignored: restarting would cut
+                # every linked phone off, and their downloads with them.
                 log.info("Network changed (%s): restarting Wi-Fi Direct so phones can find the station",
                          ", ".join(now) or "none")
                 pub.stop()
                 pub = publisher()
-            seen = now
+                seen, changed_at = now, None
     finally:
         pub.stop()
 

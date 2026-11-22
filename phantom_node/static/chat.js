@@ -911,7 +911,11 @@ export function startChat(transport) {
     // Turn the short way round (350° to 10° is 20°, not a full spin back), gliding between readings.
     const want = facing - (ml?.getBearing() || 0);
     turned = turned === null ? want : turned + ((want - turned) % 360 + 540) % 360 - 180;
-    el.querySelector(".cone").style.transform = `rotate(${turned}deg)`;
+    const cone = el.querySelector(".cone");
+    if (!cone.style.transform) {   // a fresh arrow (the map was redrawn): put it straight there, no spin from north
+      cone.style.transition = "none"; cone.style.transform = `rotate(${turned}deg)`;
+      requestAnimationFrame(() => { cone.style.transition = ""; });
+    } else cone.style.transform = `rotate(${turned}deg)`;
   }
   window.phantomHeading = (deg, bad) => { nativeCompass = true; setFacing(deg, !!bad); };
   function startCompass() {

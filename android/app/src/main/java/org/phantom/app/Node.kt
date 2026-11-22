@@ -75,9 +75,37 @@ class Node private constructor(private val ctx: Context) {
     fun fetchTiles(id: String) {
         val s = safeId(id)
         if (tilesFile(s).length() == 0L) background("tiles-$s") {
-            link.download("/v1/map/tiles?id=$s", tilesFile(s)) { tilesProgress[s] = it }
+            val world = s == "world"
+            if (world) mapNotice(0, null)
+            val ok = link.download("/v1/map/tiles?id=$s", tilesFile(s)) { tilesProgress[s] = it; if (world) mapNotice(it, null) }
+            if (world) mapNotice(tilesProgress[s] ?: 0, ok)
             tilesProgress.remove(s)
         }
+    }
+
+    /** The world map's download in the notification bar: a progress bar, then "ready" (or "paused"). */
+    @Volatile private var noticePct = -1
+    private fun mapNotice(pct: Int, done: Boolean?) {
+        if (done == null && pct == noticePct) return
+        noticePct = if (done == null) pct else -1
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val b = if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel("maps", "PHANTOM maps", NotificationManager.IMPORTANCE_LOW))
+            Notification.Builder(ctx, "maps")
+        } else @Suppress("DEPRECATION") Notification.Builder(ctx).setPriority(Notification.PRIORITY_LOW)
+        val open = android.app.PendingIntent.getActivity(ctx, 3, android.content.Intent(ctx, MainActivity::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        b.setSmallIcon(R.drawable.ic_phantom).setColor(Color.parseColor("#3fb950")).setShowWhen(false).setContentIntent(open)
+        when (done) {
+            null -> b.setOngoing(true).setOnlyAlertOnce(true).setProgress(100, pct, pct == 0)
+                .setContentTitle("World map from the station · $pct%")
+                .setContentText("Over Wi-Fi Direct, no data. Keep near the station.")
+            true -> b.setAutoCancel(true).setContentTitle("World map ready")
+                .setContentText("Towns and main roads everywhere, offline.")
+            false -> b.setAutoCancel(true).setContentTitle("World map paused · $pct%")
+                .setContentText("The link to the station dropped. It carries on near a station.")
+        }
+        runCatching { nm.notify(4, b.build()) }
     }
 
     /** The world map (towns, main roads, rivers, lakes: zoom 7, ~190 MB). A station hands it over Wi-Fi
