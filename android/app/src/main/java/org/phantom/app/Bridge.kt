@@ -75,6 +75,8 @@ class Bridge(private val node: Node) {
     @JavascriptInterface fun tilesState(id: String): String = node.tilesState(id)
     /** Percent of a map download so far, or -1 when none is running. */
     @JavascriptInterface fun tilesProgress(id: String): Int = node.tilesProgress[id] ?: -1
+    /** The world map's download, for the progress bar on the map. */
+    @JavascriptInterface fun worldStatus(): String = node.worldStatus()
     /** Is the world map built into this app? */
     @JavascriptInterface fun hasWorld(): Boolean = node.hasWorld()
     /** A piece of the built-in world map, base64: ~190 MB, read piece by piece, never whole. */

@@ -317,3 +317,11 @@
 .map-box .maplibregl-ctrl-attrib, .map-box .maplibregl-ctrl-attrib.maplibregl-compact { background: rgba(7, 18, 13, .78) !important; color: var(--muted); border-radius: 10px; }
 .map-box .maplibregl-ctrl-attrib a { color: var(--ink-2); }
 .map-box .maplibregl-ctrl-attrib-button { filter: invert(1); background-color: transparent; }
+
+/* the world map coming from a station: a bar across the top of the map */
+.map-world { position: absolute; left: 10px; right: 10px; top: 10px; z-index: 2; padding: 8px 10px; border-radius: 10px;
+  background: rgba(7, 18, 13, .88); border: 1px solid rgba(63, 185, 80, .35); font: 600 12px var(--font); color: #e9f2ec; }
+.map-world i { display: block; height: 5px; margin-top: 6px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.map-world s { display: block; height: 100%; width: 0; background: #3fb950; transition: width .4s; }
+.map-world.off { border-color: rgba(251, 191, 36, .4); color: #fbbf24; }
+.map-world.off i { display: none; }

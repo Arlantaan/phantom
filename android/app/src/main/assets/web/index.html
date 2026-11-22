@@ -99,6 +99,8 @@ const chat = startChat({
   },
   // The world map (towns, main roads, rivers, lakes worldwide). A station hands it over Wi-Fi Direct once,
   // in pieces that survive a dropped link; until then the small world map inside the app is used.
+  // Asked every second while the map is open: shows the bar, and keeps asking the station until it's done.
+  worldStatus() { const s = json(app.worldStatus()); if (!s.ready && !s.running) app.fetchTiles("world"); return s; },
   async worldTiles() {
     if (!app.hasWorld()) { app.fetchTiles("world"); return null; }
     return { key: "world7", getBytes: async (o, n) => {

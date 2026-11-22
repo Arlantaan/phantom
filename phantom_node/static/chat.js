@@ -807,7 +807,8 @@ export function startChat(transport) {
   const MAP_WORDS = ["You are here", "Search: gate C15, pharmacy, toilets…", "Search: pharmacy, police, food…", "Nearest", "min walk", "level",
     "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west", "Gate", "Loading the station's map…",
     "This station has no map.", "No match. Try a gate number like C15, or tap a button above.", "Live GPS", "At the station",
-    "Preparing the map for where you are…", "World map", "Offline map", "Wave the phone in a figure 8", "Kept on this phone, works with no internet. Street detail where a PHANTOM station prepared it.",
+    "Preparing the map for where you are…", "World map", "Offline map", "World map from the station",
+    "Full world map: link to a station over Wi-Fi Direct to get it", "Wave the phone in a figure 8", "Kept on this phone, works with no internet. Street detail where a PHANTOM station prepared it.",
     "Finding you by satellite… (no internet needed; quicker outdoors)"];
   // The station's own area first; a map is remembered only when the person picks it themselves.
   let mapId = null, mapList = null;   // the map follows your GPS; no picking areas by name
@@ -891,7 +892,30 @@ export function startChat(transport) {
       if (view === "map" && mapData) { if (was !== onThisMap(gps)) listMap(false); else updateHere(); }
     }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
   }
-  function stopGps() { if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; clearInterval(mapPoll); mapPoll = null; }
+  function stopGps() { if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; clearInterval(mapPoll); mapPoll = null;
+    clearInterval(worldPoll); worldPoll = null; }
+
+  // The full world map coming from a station: a progress bar on the map itself, checked every second. The
+  // phone keeps asking the station until it has it all; once it does, the map redraws with towns and roads.
+  let worldPoll = null;
+  function watchWorld() {
+    if (worldPoll || !transport.worldStatus) return;
+    const tick = () => {
+      const bar = $("#map-world"), s = transport.worldStatus();
+      if (!bar) return;
+      if (s.ready) {
+        bar.hidden = true;
+        if (worldKey === "world5") { worldKey = null; clearInterval(worldPoll); worldPoll = null; renderMap(true); }
+        return;
+      }
+      bar.hidden = false;
+      bar.classList.toggle("off", !s.running);
+      bar.querySelector("b").textContent = s.running ? `${T("World map from the station")} · ${s.pct || 0}%`
+        : T("Full world map: link to a station over Wi-Fi Direct to get it");
+      bar.querySelector("s").style.width = `${s.pct || 0}%`;
+    };
+    worldPoll = setInterval(tick, 1000); tick();
+  }
 
   // Which way you are facing: an arrow on the dot, like a compass. All from the phone's own sensors, offline.
   // The PHANTOM app sends its compass (window.phantomHeading); a browser uses its own compass; when you walk,
@@ -1028,6 +1052,7 @@ export function startChat(transport) {
     if (!box || !(await loadEngine()) || view !== "map" || id !== mapId) return;
     const online = !!mapData.online;   // the website with no station: live tiles over the internet (cloud fallback)
     const world = online ? null : await worldFor();
+    if (!online) watchWorld();
     const local = !online && !mapData.world && transport.mapTiles && (await tilesFor(id));
     if (view !== "map" || id !== mapId || (!online && !world && !local)) return;
     if (ml) { ml.remove(); ml = null; }
@@ -1171,7 +1196,8 @@ export function startChat(transport) {
         `<div class="map-box" id="map-box"><svg id="map-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>` +
         `<div class="map-zoom"><button type="button" data-z="in" aria-label="Zoom in">${icon("plus")}</button>` +
         `<button type="button" data-z="out" aria-label="Zoom out">${icon("minus")}</button>` +
-        `<button type="button" data-z="home" aria-label="You are here">${icon("target")}</button></div></div>` +
+        `<button type="button" data-z="home" aria-label="You are here">${icon("target")}</button></div>` +
+        `<div class="map-world" id="map-world" hidden><b></b><i><s></s></i></div></div>` +
         `<div class="map-list" id="map-list"></div>` +
         `<p class="map-credit">${esc(mapData.attribution)} · ${esc(mapData.note)}</p></div>`;
       const q = page.querySelector("#map-q");

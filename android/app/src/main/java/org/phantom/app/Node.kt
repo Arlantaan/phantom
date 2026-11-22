@@ -77,11 +77,17 @@ class Node private constructor(private val ctx: Context) {
         if (tilesFile(s).length() == 0L) background("tiles-$s") {
             val world = s == "world"
             if (world) mapNotice(0, null)
-            val ok = link.download("/v1/map/tiles?id=$s", tilesFile(s)) { tilesProgress[s] = it; if (world) mapNotice(it, null) }
-            if (world) mapNotice(tilesProgress[s] ?: 0, ok)
+            val ok = link.download("/v1/map/tiles?id=$s", tilesFile(s)) { tilesProgress[s] = it; if (world) { worldPct = it; mapNotice(it, null) } }
+            if (world) { worldFailed = !ok; mapNotice(tilesProgress[s] ?: worldPct, ok) }
             tilesProgress.remove(s)
         }
     }
+
+    @Volatile private var worldPct = 0
+    @Volatile private var worldFailed = false
+    /** For the map screen's progress bar: {"ready", "pct", "running", "failed"}. */
+    fun worldStatus(): String = org.json.JSONObject().put("ready", hasWorld()).put("pct", tilesProgress["world"] ?: worldPct)
+        .put("running", "tiles-world" in mapBusy).put("failed", worldFailed).toString()
 
     /** The world map's download in the notification bar: a progress bar, then "ready" (or "paused"). */
     @Volatile private var noticePct = -1
