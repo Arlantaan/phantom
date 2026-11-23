@@ -130,7 +130,8 @@ const chat = startChat({
       off: ["Switched off", "muted", "Gemini Nano was unstable on this phone, so PHANTOM uses a station's local AI instead."] }[d.nano] || ["Not on this phone", "muted", ""];
     el.innerHTML = `<h2>Stations</h2>` +
       `<div class="station"><span class="ic">${icon("chip")}</span><div><b>Gemini Nano on this phone</b> <span class="badge ${NANO[1]}">${NANO[0]}</span>` +
-      `<div class="fp">Firebase AI Logic · on-device first, cloud as the fallback</div><p class="lead" style="margin:0">${esc(NANO[2])}</p></div></div>` +
+      `<div class="fp">Firebase AI Logic · on-device first, cloud as the fallback</div><p class="lead" style="margin:0">${esc(NANO[2])}</p>` +
+      (d.nanoDetail && d.nano !== "ready" ? `<div class="fp" style="overflow-wrap:anywhere">Phone says: ${esc(d.nanoDetail)}</div>` : "") + `</div></div>` +
       `<p class="lead" style="margin-top:14px">${d.nano === "ready" ? "Stations nearby add more: shared answers, maps, the Translator's ears." : "PHANTOM brings AI to this phone: a station's local AI first, the cloud only when needed."}</p>` +
       `<div class="station"><span class="ic">${icon("radio")}</span><div><b>${esc(d.station || "Looking for a station…")}</b> ` +
       `<span class="badge ${d.reachable ? "device" : "warn"}">${d.reachable ? "Connected" : "Searching"}</span>` +

@@ -99,7 +99,7 @@ class Bridge(private val node: Node) {
             .put("viaMs", if (node.link.via == "Wi-Fi") node.link.wifiMs else node.link.bluetoothMs)
             .put("number", node.identity.id)
             .put("world", if (node.tilesFile(node.WORLD).length() > 0) "ready" else node.tilesProgress[node.WORLD]?.let { "$it%" } ?: "small")
-            .put("nano", node.ai.nano.status).put("nanoError", node.ai.nano.lastError)
+            .put("nano", node.ai.nano.also { it.recheck() }.status).put("nanoError", node.ai.nano.lastError).put("nanoDetail", node.ai.nano.detail)
             .put("bluetooth", node.radio.status)
             .put("linked", node.radio.peerCount)
             .put("internet", when (hops) { 0 -> "this phone"; Radio.UNKNOWN_HOPS -> "none in reach"; 1 -> "1 hop away"; else -> "$hops hops away" })

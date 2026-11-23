@@ -30,17 +30,36 @@ class Nano(private val ctx: Context, private val firebaseAi: () -> FirebaseAI) {
     @Volatile var status = "checking"; private set
     @Volatile var progress: Int? = null; private set
     @Volatile var lastError: String? = null; private set
+    /** What the phone itself answered (AVAILABLE, UNAVAILABLE, …), or why the check failed: shown on screen. */
+    @Volatile var detail: String = ""; private set
+    @Volatile private var checking = false
+    @Volatile private var checkedAt = 0L
     val ready get() = status == "ready"
 
     private val prefs = ctx.getSharedPreferences("nano", Context.MODE_PRIVATE)
 
     /** Find out (once, in the background) whether this phone has Gemini Nano; fetch it if it can. */
-    fun start() = Thread {
-        if (Build.VERSION.SDK_INT < 26) { status = "unsupported"; return@Thread }
+    fun start() {
+        if (checking) return
+        checking = true; checkedAt = System.currentTimeMillis()
+        Thread { try { check() } finally { checking = false } }.apply { isDaemon = true }.start()
+    }
+
+    /** Look again (opening the Stations page): a phone's AI service can be slow to wake the first time. */
+    fun recheck() {
+        if (status in setOf("ready", "downloading", "off", "unsupported")) return
+        if (System.currentTimeMillis() - checkedAt < 15_000) return
+        start()
+    }
+
+    private fun check() {
+        if (Build.VERSION.SDK_INT < 26) { status = "unsupported"; detail = "Android ${Build.VERSION.SDK_INT}"; return }
         // The canary: still set means the app died inside a Nano call last time.
         if (prefs.getBoolean("busy", false)) prefs.edit().putBoolean("busy", false).putInt("crashes", prefs.getInt("crashes", 0) + 1).commit()
-        if (prefs.getInt("crashes", 0) >= 2) { status = "off"; return@Thread }
-        val s = guarded { runBlocking { withTimeout(20_000) { FirebaseAIOnDevice.checkStatus() } } }
+        if (prefs.getInt("crashes", 0) >= 2) { status = "off"; detail = "stopped after crashes"; return }
+        status = "checking"
+        val s = guarded { runBlocking { withTimeout(60_000) { FirebaseAIOnDevice.checkStatus() } } }
+        detail = s?.toString() ?: (lastError ?: "no answer")
         status = when (s) {
             OnDeviceModelStatus.AVAILABLE -> "ready"
             OnDeviceModelStatus.DOWNLOADABLE -> "downloadable"
@@ -49,7 +68,7 @@ class Nano(private val ctx: Context, private val firebaseAi: () -> FirebaseAI) {
             else -> "unavailable"
         }
         if (status == "downloadable" || status == "downloading") download()
-    }.apply { isDaemon = true }.start()
+    }
 
     private fun download() {
         status = "downloading"
@@ -60,7 +79,7 @@ class Nano(private val ctx: Context, private val firebaseAi: () -> FirebaseAI) {
                         is DownloadStatus.DownloadStarted -> progress = 0
                         is DownloadStatus.DownloadInProgress -> progress = progress?.coerceAtLeast(0)   // bytes only; shown as "downloading"
                         is DownloadStatus.DownloadCompleted -> { progress = null; status = "ready" }
-                        is DownloadStatus.DownloadFailed -> { progress = null; status = "unavailable" }
+                        is DownloadStatus.DownloadFailed -> { progress = null; status = "unavailable"; detail = "download failed: $d" }
                         else -> {}
                     }
                 }
