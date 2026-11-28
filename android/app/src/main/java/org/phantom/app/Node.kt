@@ -38,6 +38,8 @@ class Node private constructor(private val ctx: Context) {
     @Volatile var myHops = Radio.UNKNOWN_HOPS; private set
     @Volatile var reachable = false; private set
     @Volatile var gatewayName: String? = null; private set
+    /** Is the station's own AI answering? It can be reachable with its AI gone (its console closed). */
+    @Volatile var stationAi = true; private set
     @Volatile var answeredForOthers = 0; private set
     @Volatile private var centralHops = Radio.UNKNOWN_HOPS
     @Volatile private var centralAt = 0L
@@ -153,9 +155,19 @@ class Node private constructor(private val ctx: Context) {
         // If PHANTOM ever crashes, keep the reason; the next start reports it to the gateway.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            val trace = e.stackTrace.take(6).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
-            crashPrefs.edit().putString("last", "CRASH on Android ${Build.VERSION.SDK_INT} in ${t.name}: " +
-                "${e.javaClass.name}: ${e.message} @ $trace").commit()
+            val frame = { f: StackTraceElement -> "${f.className.substringAfterLast('.')}.${f.methodName}:${f.lineNumber}" }
+            val trace = e.stackTrace.take(4).joinToString(" < ", transform = frame)
+            // Java's own frames say nothing about which part of PHANTOM did it: name PHANTOM's frames too.
+            val ours = e.stackTrace.filter { it.className.startsWith("org.phantom") }.take(4).joinToString(" < ", transform = frame)
+            // Out of threads: count the live ones by name, so the report shows which pool grew.
+            val census = if (e is OutOfMemoryError) runCatching {
+                Thread.getAllStackTraces().keys.groupingBy { it.name.replace(Regex("""\d+"""), "#") }.eachCount()
+                    .entries.sortedByDescending { it.value }.take(6).joinToString(", ") { "${it.key}×${it.value}" }
+            }.getOrDefault("?") else ""
+            crashPrefs.edit().putString("last", "CRASH app ${BuildConfig.VERSION_NAME} on Android ${Build.VERSION.SDK_INT} " +
+                "at ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())} in ${t.name}: " +
+                "${e.javaClass.name}: ${e.message} @ $trace | phantom: $ours" +
+                (if (census.isNotEmpty()) " | threads ${Thread.activeCount()}: $census" else "")).commit()
             previous?.uncaughtException(t, e)
         }
     }
@@ -213,6 +225,7 @@ class Node private constructor(private val ctx: Context) {
             val info = link.discover()
             if (outbox.operatorPub == null) outbox.operatorPub = info.getString("pub")
             gatewayName = "${info.getString("name")} · ${info.getString("node").take(8)}"
+            stationAi = info.optBoolean("ai", true)   // older stations don't say: assume it answers
             true
         } catch (_: Exception) { false }
         if (ok) { reportPendingCrash(); flush(); reportWifi() }

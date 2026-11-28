@@ -269,7 +269,7 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
 
     private var lastScan = 0L
 
-    /** Ask every address on this phone's local networks whether it is a PHANTOM gateway. ~1-2 s. */
+    /** Ask every address on this phone's local networks whether it is a PHANTOM gateway. ~2-4 s. */
     private fun scanLocalNetwork(): String? {
         val prefixes = java.net.NetworkInterface.getNetworkInterfaces().toList()
             // Wi-Fi interfaces only. A mobile network also has private addresses (10.x), and scanning 254 of them
@@ -279,8 +279,8 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
             .filterIsInstance<java.net.Inet4Address>().filter { it.isSiteLocalAddress }
             .map { it.hostAddress!!.substringBeforeLast('.') }.distinct()
         if (prefixes.isEmpty()) return null
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(48)
-        try {
+        val pool = scanPool
+        run {
             val jobs = prefixes.flatMap { p -> (1..254).map { "http://$p.$it:8080" } }.map { url ->
                 pool.submit<String?> {
                     try {
@@ -290,9 +290,17 @@ class Link(private val outbox: Outbox, private val radio: Radio? = null,
                     } catch (_: Exception) { null }
                 }
             }
-            return jobs.firstNotNullOfOrNull { runCatching { it.get() }.getOrNull() }
-        } finally { pool.shutdownNow() }
+            val found = jobs.firstNotNullOfOrNull { runCatching { it.get() }.getOrNull() }
+            jobs.forEach { it.cancel(true) }   // found it: the rest of the addresses are skipped
+            return found
+        }
     }
+
+    // One pool for every scan, made once. Each scan used to make 48 new threads (every 15 s while no station
+    // answered), the biggest thread spike in the app, while it was crashing with "pthread_create failed".
+    // 24 threads try all 254 addresses in about 4 s at worst; idle, they go away.
+    private val scanPool = java.util.concurrent.ThreadPoolExecutor(24, 24, 10, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
 
     companion object {
         private val WIFI_IF = listOf("wlan", "swlan", "p2p", "ap", "eth")   // Wi-Fi, Wi-Fi Direct, hotspot, emulators

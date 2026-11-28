@@ -91,7 +91,10 @@ def require_operator(request: Request):
 
 @app.get("/v1/info")
 def info():
-    return {"protocol": P.VERSION, "node": store.node_id, "name": store.name, "pub": P.b64e(store.pub)}
+    # "ai": is this station's own AI answering right now? A station can be reachable with its AI gone (the
+    # console tab closed or asleep); phones then route around it instead of waiting on it.
+    return {"protocol": P.VERSION, "node": store.node_id, "name": store.name, "pub": P.b64e(store.pub),
+            "ai": station_can_answer()}
 
 
 @app.post("/v1/messages", status_code=201)
@@ -217,9 +220,13 @@ def uplink_claim(body: UplinkClaim):
     if resting.get(body.device, 0) > time.monotonic():
         return Response(status_code=204)
     wait = UPLINK_WAIT_MS if station_can_answer() else 0
-    job = store.claim(f"phone {body.device[:8]}", min_age_ms=wait, claim_timeout_ms=120_000,
-                      with_images=False,   # slow mobile data can take a while; photo questions stay on this station
-                      plain_only=True)     # Translator and tools need the station's Chrome
+    worker = f"phone {body.device[:8]}"
+    # Its own questions first, translations and tools included: a phone may always use its own data for its
+    # own request. Other people's tool requests stay on the station (a helper would get the raw request).
+    job = (store.claim(worker, min_age_ms=wait, claim_timeout_ms=120_000, with_images=False, device=body.device)
+           or store.claim(worker, min_age_ms=wait, claim_timeout_ms=120_000,
+                          with_images=False,   # slow mobile data can take a while; photo questions stay on this station
+                          plain_only=True))    # Translator and tools need the station's Chrome
     if not job:
         return Response(status_code=204)
     uplink_claims[job["id"]] = body.device
@@ -325,6 +332,7 @@ async def listen(body: Listen):
 # NAME.pmtiles (offline vector tiles: streets, buildings, names).
 MAP_DIRS = [Path(__file__).resolve().parent.parent / "maps", STATIC / "maps"]
 MAP_DEFAULT = os.environ.get("PHANTOM_MAP", "")   # empty: the station's own area first, then the demo maps
+NO_MAPS = MAP_DEFAULT == "none"   # filming or a public demo: never reveal where the station really stands
 
 
 def map_path(map_id: str, ext: str) -> Path | None:
@@ -336,6 +344,8 @@ def map_path(map_id: str, ext: str) -> Path | None:
 @app.get("/v1/maps")
 def station_maps():
     """The maps this station has: [{id, name, tiles}], the default first."""
+    if NO_MAPS:
+        return []
     seen, out = set(), []
     for d in MAP_DIRS:
         for f in sorted(d.glob("*.json")) if d.is_dir() else []:
@@ -359,6 +369,8 @@ def station_maps():
 def station_map(id: str = ""):
     """A station map: outlines, places a traveller looks for, and where the station stands ("You are
     here": a phone linked over Wi-Fi Direct is within about 50 m of it). Small enough for Bluetooth too."""
+    if NO_MAPS:
+        raise HTTPException(404, "this station shares no map")
     f = map_path(id or MAP_DEFAULT or station_maps()[0]["id"], "json") if (id or MAP_DEFAULT or station_maps()) else None
     if not f:
         raise HTTPException(404, "this station has no such map")
@@ -398,6 +410,8 @@ def prepare_map(body: Where, request: Request):
 @app.get("/v1/map/tiles")
 def station_map_tiles(id: str = ""):
     """The offline vector tiles for a map (PMTiles, one file of a few MB). Fetched once, kept on the phone."""
+    if NO_MAPS:
+        raise HTTPException(404, "this station shares no map")
     f = map_path(id or MAP_DEFAULT or (station_maps() or [{"id": ""}])[0]["id"], "pmtiles")
     if not f:
         raise HTTPException(404, "no offline tiles for this map")

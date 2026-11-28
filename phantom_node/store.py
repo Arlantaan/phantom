@@ -350,7 +350,7 @@ class Store:
     # --- work ---------------------------------------------------------------------------------
 
     def claim(self, worker: str, min_age_ms: int = 0, claim_timeout_ms: int = CLAIM_TIMEOUT_MS,
-              with_images: bool = True, plain_only: bool = False) -> dict | None:
+              with_images: bool = True, plain_only: bool = False, device: str | None = None) -> dict | None:
         """Hand the oldest unclaimed job to a worker. Stale claims are re-offered.
 
         Workers are the operator's browser, or any attached phone lending its own connection (uplink).
@@ -358,6 +358,7 @@ class Store:
         `with_images=False` skips photo questions: a helper phone would get the words without the photo.
         `plain_only=True` skips tool requests ([[translate ...]], [[summarize]]...): only the station's Chrome
         can run those, so a helper phone would answer the raw request as if it were a question.
+        `device`: only that device's own questions (a phone answering its own, with its own data).
         """
         with self.lock:
             t = now_ms()
@@ -365,8 +366,9 @@ class Store:
                 "SELECT id FROM jobs WHERE same_as IS NULL AND received_ms <= ? AND "
                 "(state='queued' OR (state='claimed' AND claimed_ms < ?))" +
                 ("" if with_images else " AND image IS NULL") +
-                (" AND question NOT LIKE '[[%'" if plain_only else "") + " ORDER BY received_ms LIMIT 1",
-                (t - min_age_ms, t - claim_timeout_ms)).fetchone()
+                (" AND question NOT LIKE '[[%'" if plain_only else "") +
+                (" AND device = ?" if device else "") + " ORDER BY received_ms LIMIT 1",
+                (t - min_age_ms, t - claim_timeout_ms, *([device] if device else []))).fetchone()
             if not row:
                 return None
             self.db.execute("UPDATE jobs SET state='claimed', claimed_ms=? WHERE id=?", (t, row["id"]))

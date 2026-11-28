@@ -14,7 +14,13 @@ class Bridge(private val node: Node) {
     /** Where answers come from right now, for the header. */
     @JavascriptInterface
     fun info(): String = JSONObject()
-        .put("name", if (node.reachable) station() ?: "PHANTOM" else if (node.ai.online()) "This phone's data" else "No path yet")
+        .put("name", when {
+            node.reachable && !node.stationAi && node.ai.online() -> "${station() ?: "PHANTOM"} · AI offline, using this phone's data"
+            node.reachable && !node.stationAi -> "${station() ?: "PHANTOM"} · AI offline: open the station console"
+            node.reachable -> station() ?: "PHANTOM"
+            node.ai.online() -> "This phone's data"
+            else -> "No path yet"
+        })
         .put("reachable", node.reachable)
         .toString()
 

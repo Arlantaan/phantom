@@ -15,3 +15,10 @@ firebase-debug*.log
 data-demo-*/
 models/
 /maps/
+
+# demo video: rendered files and raw recordings stay local
+video/clips/
+video/stills/
+video/*.mp4
+video/*.wav
+video/*.png

@@ -292,6 +292,28 @@ def test_translator_and_tool_requests_never_go_to_a_helper_phone(client, monkeyp
     assert job["id"] == tool
 
 
+def test_a_phone_with_data_translates_its_own_request_when_the_station_ai_is_gone(client, monkeypatch):
+    # The station was reachable with its console closed: a phone's translation waited forever, with internet
+    # on both devices. A phone may always use its own data for its own request; others' stay on the station.
+    monkeypatch.setattr(node, "station_ai", {"seen": -1e9, "local": True, "cloud": True})   # console gone
+    me, other = P.new_key(), P.new_key()
+    theirs = P.make_ask(other, 1, "[[translate en>fr]] Where is the clinic?"); ask(client, theirs)
+    mine = P.make_ask(me, 1, "[[translate en>zh-CN]] Where is the nearest clinic?"); ask(client, mine)
+    stranger = P.fingerprint(P.spki(P.new_key()))   # a helper phone: gets neither translation
+    assert client.post("/v1/uplink/claim", json={"device": stranger}).status_code == 204
+    job = client.post("/v1/uplink/claim", json={"device": P.fingerprint(P.spki(me))}).json()
+    assert job["id"] == mine["id"]
+    assert uplink_answer(client, me, job["id"], "最近的诊所在哪里？").json()["state"] == "answered"
+    assert client.get(f"/v1/answers/{theirs['id']}").json()["state"] == "queued"   # never handed to another phone
+
+
+def test_info_says_whether_the_station_ai_is_answering(client, monkeypatch):
+    monkeypatch.setattr(node, "station_ai", {"seen": -1e9, "local": False, "cloud": False})
+    assert client.get("/v1/info").json()["ai"] is False
+    client.post("/node/heartbeat", json={"local": True, "cloud": False})
+    assert client.get("/v1/info").json()["ai"] is True
+
+
 def test_forged_uplink_answer_is_rejected(client, monkeypatch):
     monkeypatch.setattr(node, "UPLINK_WAIT_MS", 0)
     env = P.make_ask(P.new_key(), 1, "q"); ask(client, env)

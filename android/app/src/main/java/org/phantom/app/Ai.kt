@@ -33,6 +33,7 @@ class Ai(private val ctx: Context) {
             "steps and say clearly when to go to a health centre now. Never invent phone numbers, prices or official rules. " +
             "PHANTOM reads your answers aloud and interprets between languages, so never say you cannot speak, hear or " +
             "translate.\n\nQuestion: "
+        private val TOOL = Regex("""^\[\[(translate|summarize|write|simplify|proofread)\s*([^\]]*)\]\]\s*([\s\S]*)$""", RegexOption.IGNORE_CASE)
         const val PHOTO_NOTE = "A photo is attached. First say what matters in it for the question (signs, labels, " +
             "tickets, injuries, hazards), then answer the question.\n\n"
     }
@@ -92,7 +93,7 @@ class Ai(private val ctx: Context) {
         }
         // 2. The Firebase AI Logic Android SDK, unless it already failed on this phone.
         if (sdkWorks && jpegB64 == null) try {
-            val text = runBlocking { withTimeout(30_000) { cloud.generateContent(INSTRUCTION + question) } }.text?.trim().orEmpty()
+            val text = runBlocking { withTimeout(30_000) { cloud.generateContent(prompt(question)) } }.text?.trim().orEmpty()
             if (text.isNotEmpty()) { lastError = null; return Result(text, "cloud", CLOUD_MODEL) }
             errors += "SDK: empty answer"
         } catch (e: Throwable) { sdkWorks = false; errors += "SDK: ${e.javaClass.simpleName}: ${e.message}" }
@@ -100,8 +101,40 @@ class Ai(private val ctx: Context) {
         throw IllegalStateException(lastError)
     }
 
-    fun prompt(question: String, jpegB64: String? = null) = if (jpegB64 == null) INSTRUCTION + question
+    fun prompt(question: String, jpegB64: String? = null) = if (jpegB64 == null) tool(question) ?: (INSTRUCTION + question)
         else INSTRUCTION.removeSuffix("Question: ") + PHOTO_NOTE + "Question: " + question
+
+    /**
+     * PHANTOM's tool requests ("[[translate en>fr]] text", "[[summarize]] text"...) as a plain prompt, the same
+     * wording the station uses. Without this, a phone answering its own translation sent the raw markers.
+     */
+    private fun tool(question: String): String? {
+        val m = TOOL.find(question) ?: return null
+        val (name, arg, text) = m.destructured
+        return when (name.lowercase()) {
+            "translate" -> {
+                val parts = arg.split('>', '→').map { it.trim() }
+                val from = parts.getOrNull(0).orEmpty().takeIf { it.isNotEmpty() && it != "auto" }
+                val to = parts.getOrNull(1).orEmpty().ifEmpty { "en" }
+                "Translate the text below ${if (from != null) "from ${language(from)} " else ""}into ${language(to)}. " +
+                    "Reply with only the translation: no notes, no quotes, no explanations.\n\nText: $text"
+            }
+            "summarize" -> "Summarize the text below in at most 3 short bullet points, in the same language. Only the points.\n\nText: $text"
+            "write" -> "Write what is asked below, ready to send as it is: short, warm and clear, in the language of the request. Only the text itself.\n\nText: $text"
+            "simplify" -> "Rewrite the text below in very plain, short sentences that anyone can understand, in the same language. Keep every fact. Only the rewritten text.\n\nText: $text"
+            else -> "Correct the spelling and grammar of the text below, in the same language, keeping its meaning and tone. Only the corrected text.\n\nText: $text"
+        }
+    }
+
+    private fun language(tag: String): String {
+        val l = java.util.Locale.forLanguageTag(tag)
+        val name = l.getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { tag }
+        return when {
+            l.language != "zh" -> name
+            Regex("(?i)hant|tw|hk|mo").containsMatchIn(tag) -> "Chinese (Traditional Chinese characters)"
+            else -> "Chinese (Simplified Chinese characters)"
+        }
+    }
 
     private fun rest(question: String, jpegB64: String? = null): String {
         val url = java.net.URL("https://firebasevertexai.googleapis.com/v1beta/projects/phantom-251cd/models/$CLOUD_MODEL:generateContent")
