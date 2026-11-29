@@ -121,18 +121,19 @@ STILLS = "--stills" in sys.argv
 FEEDS = {"S01": Feed("S01-cold-open-raw.mp4", 1.0, 26.5, (388, 862)),   # question typed → answer complete
          "S05": Feed("S05-the-cut.mp4", 1.5, 37.5, (1520, 832)),         # uplink click → answer on screen
          "S07": Feed("S07-talk.mp4", 1.2, 10.0, (388, 862)),             # typed → French shown and spoken
-         "S09": Feed("S09-shared.mp4", 1.0, 9.0, (1520, 832))}           # typed → Shared answer on screen
+         "S09": Feed("S09-shared.mp4", 1.0, 22.5, (1520, 832)),          # typed → Shared answer → signed ledger
+         "S04": Feed("S04-cloud.mp4", 1.0, 13.0, (388, 862))}             # no Nano in this browser → Cloud AI answer
 WHAT = {"S01": "PHANTOM app, answering on the old laptop", "S05": "station console", "S07": "PHANTOM app · translator",
-        "S09": "station console"}
+        "S09": "station console, then its ledger", "S04": "hosted app, browser without Nano"}
 
-def real(f, key):
+def real(f, key, cx=None):
     """Paste the real recording, framed, with an honest label. False if the clip isn't there."""
     fd = FEEDS[key]
     if not fd.ok(): return False
     im = fd.frame()
     if im is None: return False
     w, h = fd.size
-    x, y = (W - w) // 2, 36
+    x, y = (W - w) // 2 if cx is None else int(cx - w / 2), 36
     f.rect((x - 10, y - 10, x + w + 10, y + h + 10), 1, fill=RAISED, outline=mix(MUTED, 0.5), width=2, r=22)
     f.img.paste(im, (x, y))
     label = "Real recording" + ("" if fd.speed == 1 else f" · sped up {fd.speed:g}×")
@@ -218,6 +219,13 @@ def s04(f, t):
     tags = [(v(36.4), "Old laptop", INK), (v(38.0), "No graphics card", BAD), (v(40.2), "Gemini Nano · on the CPU", DEVICE)]
     for i, (s0, txt, col) in enumerate(tags):
         f.chip(lx, ly - 40 + i * 78, txt, col, at(t, s0), 30)
+    if t >= v(47.0) and real(f, "S04", cx=1250):
+        f.text((1250, 960), "No Nano in this browser → the cloud answers", 34, CLOUD, 1, "s")
+        d = at(t, v(51.4), 0.3)
+        f.chip(lx, ly + 300, "REFERENCE STATION", BRAND, d, 40, "k")
+        caption(f, t, [(v(51.4), v(53.6), "Any device with a local model can do this job.", INK),
+                       (v(53.6), v(57.3), "Most will do it faster than this one.", BRAND)], y=H - 50, size=44)
+        return
     # hybrid inference flow
     b = at(t, v(42.0))
     rx = 1300
@@ -241,8 +249,8 @@ def s05(f, t):
     slot(f, t, "S05", ["Console: click Uplink OFF.", "Phone: “How do I purify water to drink?”",
                        "The answer streams in, labelled On this device."])
     if not FEEDS["S05"].ok(): f.chip(W - 330, 200, "UPLINK  OFF", BAD, at(t, v(59.7), 0.2), 30, "k")
-    caption(f, t, [(v(58.6), v(61.4), "Now we cut the internet.", INK),
-                   (v(61.4), v(63.2), "The internet went down.", BAD),
+    caption(f, t, [(v(58.6), v(61.4), "Now we cut the cloud.", INK),
+                   (v(61.4), v(63.2), "The cloud went away.", BAD),
                    (v(63.2), v(65.8), "The answers didn’t.", BRAND),
                    (v(65.8), v(69.9), "A processor doing its best.", MUTED),
                    (v(69.9), v(73.7), f"Sped up {FEEDS['S05'].speed:g}× — and we’re telling you.", WARN)], y=H - 60, size=48)
@@ -318,8 +326,11 @@ def s08(f, t):
     f.text((W / 2, 945), "Every failure is now a rule.", 52, INK, at(t, v(126.95)), "b")
 
 def s09(f, t):
-    if t < v(142.2) and real(f, "S09"):
-        caption(f, t, [(v(136.4), v(142.2), "Asked before? Answered instantly. No model work.", SHARED)], y=H - 60, size=46)
+    if real(f, "S09"):
+        caption(f, t, [(v(136.4), v(142.2), "Asked before? Answered instantly. No model work.", SHARED),
+                       (v(142.2), v(145.0), "Every question and answer: signed and chained.", BRAND)], y=H - 60, size=46)
+        for i, (txt, col) in enumerate([("On this device", DEVICE), ("Cloud", CLOUD), ("Shared", SHARED)]):
+            f.chip(W / 2 + (i - 1) * 380, H - 60, txt, col, at(t, v(145.2) + i * 0.5) * (t >= v(145.0)), 36, "b")
         return
     a1, a2 = at(t, v(136.4)), at(t, v(137.6))
     f.rect((140, 170, 900, 260), a1, fill=RAISED, outline=INK, width=2, r=40)
@@ -357,7 +368,8 @@ SCENES = list(zip(_B[:-1], _B[1:], [s01, s02, s03, s04, s05, s06, s07, s08, s09,
 _win = {fn: (a, b) for a, b, fn in SCENES}
 for _k, _fn in (("S01", s01), ("S05", s05), ("S07", s07)):
     FEEDS[_k].fit(_win[_fn][1] - _win[_fn][0] - 0.4)
-FEEDS["S09"].fit(v(142.2) - _win[s09][0] - 1.2)   # the shared answer stays on screen ~1 s before the animation
+FEEDS["S09"].fit(_win[s09][1] - _win[s09][0] - 1.0)
+FEEDS["S04"].fit(_win[s04][1] - v(47.0) - 0.6)
 
 def render(t):
     for s0, s1, fn in SCENES:
