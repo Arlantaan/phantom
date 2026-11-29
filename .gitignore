@@ -22,3 +22,4 @@ video/stills/
 video/*.mp4
 video/*.wav
 video/*.png
+video/tts-tmp/

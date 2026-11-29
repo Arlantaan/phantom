@@ -11,12 +11,21 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-VOICE = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else os.path.join(HERE, "voiceover-draft-david.wav")
+VOICE = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else os.path.join(HERE, "voiceover.wav")
 OUT = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[1].startswith("--") else os.path.join(HERE, "PHANTOM-submission.mp4")
 W, H, FPS = 1920, 1080, 30
 OFF = 8.0          # the app's own answer plays first; the voice starts here
 DELTA = 0.945      # the cold-open line is this much longer than the take the scene times were measured on
-END = 174.0
+# Scene times below were measured on the draft voice; timemap.json (from make_voice.py) maps them onto the
+# final voice, pause by pause.
+import json as _json
+_TM = _json.load(open(os.path.join(HERE, "timemap.json")))
+def tm(x):
+    pts = _TM["points"]
+    for (a0, b0), (a1, b1) in zip(pts, pts[1:]):
+        if x <= a1: return b0 + (b1 - b0) * (x - a0) / (a1 - a0 or 1)
+    return pts[-1][1] + (x - pts[-1][0])
+END = round(OFF + _TM["length"] + 2.4, 2)
 
 BG = (5, 11, 8); INK = (233, 242, 236); MUTED = (127, 145, 135); BRAND = (16, 185, 129)
 DEVICE = (52, 211, 153); CLOUD = (96, 165, 250); SHARED = (167, 139, 250); BAD = (248, 113, 113)
@@ -84,13 +93,17 @@ class Frame:
                fill=mix(color, 0.16), outline=color, width=2, r=int(size))
         s.text((cx, cy), txt, size, color, a, w)
 
-def v(audio_t): return audio_t + OFF + (DELTA if audio_t >= 10.0 else 0)   # voice-over time → video time
+def v(audio_t): return tm(audio_t + (DELTA if audio_t >= 10.0 else 0)) + OFF   # draft voice time → video time
 
 # ---------- real recordings ----------
 class Feed:
     """Frames of a real screen recording, trimmed and sped up by an exact, labelled factor."""
-    def __init__(s, name, start, speed, size):
-        s.path, s.start, s.speed, s.size = os.path.join(HERE, "clips", name), start, speed, size
+    def __init__(s, name, start, end, size):
+        """`start`..`end`: the part of the recording that must be seen (seconds into the clip)."""
+        s.path, s.start, s.end, s.size, s.speed = os.path.join(HERE, "clips", name), start, end, size, 1.0
+    def fit(s, seconds):
+        """Speed it up just enough to show start..end in `seconds`; the label shows exactly this factor."""
+        s.speed = max(1.0, round((s.end - s.start) / seconds + 0.049, 1))
         s.proc, s.last, s.n = None, None, 0
     def ok(s): return os.path.exists(s.path) and not STILLS
     def frame(s):
@@ -105,10 +118,10 @@ class Feed:
         return s.last
 
 STILLS = "--stills" in sys.argv
-FEEDS = {"S01": Feed("S01-cold-open-raw.mp4", 1.0, 1.5, (388, 862)),
-         "S05": Feed("S05-the-cut.mp4", 1.5, 2.3, (1520, 832)),
-         "S07": Feed("S07-talk.mp4", 1.2, 1.5, (388, 862)),
-         "S09": Feed("S09-shared.mp4", 1.0, 1.6, (1520, 832))}
+FEEDS = {"S01": Feed("S01-cold-open-raw.mp4", 1.0, 26.5, (388, 862)),   # question typed → answer complete
+         "S05": Feed("S05-the-cut.mp4", 1.5, 37.5, (1520, 832)),         # uplink click → answer on screen
+         "S07": Feed("S07-talk.mp4", 1.2, 10.0, (388, 862)),             # typed → French shown and spoken
+         "S09": Feed("S09-shared.mp4", 1.0, 9.0, (1520, 832))}           # typed → Shared answer on screen
 WHAT = {"S01": "PHANTOM app, answering on the old laptop", "S05": "station console", "S07": "PHANTOM app · translator",
         "S09": "station console"}
 
@@ -232,7 +245,7 @@ def s05(f, t):
                    (v(61.4), v(63.2), "The internet went down.", BAD),
                    (v(63.2), v(65.8), "The answers didn’t.", BRAND),
                    (v(65.8), v(69.9), "A processor doing its best.", MUTED),
-                   (v(69.9), v(73.7), "Sped up 2.3× — and we’re telling you.", WARN)], y=H - 60, size=48)
+                   (v(69.9), v(73.7), f"Sped up {FEEDS['S05'].speed:g}× — and we’re telling you.", WARN)], y=H - 60, size=48)
 
 def s06(f, t):
     for i, w in enumerate(["Router", "Password", "Sign-up"]):
@@ -339,8 +352,12 @@ def s10(f, t):
     f.text((W / 2, H - 50), "Built with Firebase AI Logic hybrid inference  ·  Voice: AI-generated", 26, MUTED,
            at(t, v(162.0)), "r")
 
-_B = [0.0] + [b + DELTA for b in (17.65, 23.3, 41.5, 65.3, 81.8, 99.5, 106.0, 143.1, 157.85)] + [END]
+_B = [0.0] + [tm(b + DELTA - OFF) + OFF for b in (17.65, 23.3, 41.5, 65.3, 81.8, 99.5, 106.0, 143.1, 157.85)] + [END]
 SCENES = list(zip(_B[:-1], _B[1:], [s01, s02, s03, s04, s05, s06, s07, s08, s09, s10]))
+_win = {fn: (a, b) for a, b, fn in SCENES}
+for _k, _fn in (("S01", s01), ("S05", s05), ("S07", s07)):
+    FEEDS[_k].fit(_win[_fn][1] - _win[_fn][0] - 0.4)
+FEEDS["S09"].fit(v(142.2) - _win[s09][0] - 1.2)   # the shared answer stays on screen ~1 s before the animation
 
 def render(t):
     for s0, s1, fn in SCENES:
