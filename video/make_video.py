@@ -136,16 +136,14 @@ def real(f, key, cx=None):
     x, y = (W - w) // 2 if cx is None else int(cx - w / 2), 36
     f.rect((x - 10, y - 10, x + w + 10, y + h + 10), 1, fill=RAISED, outline=mix(MUTED, 0.5), width=2, r=22)
     f.img.paste(im, (x, y))
-    label = "Real recording" + ("" if fd.speed == 1 else f" · sped up {fd.speed:g}×")
-    lw = F(24, "s").getlength(label)
-    if w < 1000:   # phone-shaped: label beside it
-        cx, cy = x + w + 66 + lw / 2, y + 40
-        f.chip(cx, cy, label, WARN, 1, 24)
-        f.text((x + w + 40, cy + 52), WHAT[key], 24, MUTED, 1, "r", anchor="lm")
-    else:          # wide: label under its right edge
-        cx, cy = x + w - lw / 2 - 26, y + h + 46
-        f.chip(cx, cy, label, WARN, 1, 24)
-        f.text((x + w - lw - 70, cy), WHAT[key], 24, MUTED, 1, "r", anchor="rm")
+    # A quiet broadcast-style tag in the clip's bottom-right corner: real footage, and exactly how much faster.
+    label = "REAL RECORDING" + ("" if fd.speed == 1 else f"  ·  {fd.speed:g}×")
+    font = F(17, "s"); lw = font.getlength(label)
+    px, py = (x + w - 14, y + h - 14) if w > 1000 else (x + w + 10, y + h + 52)   # inside wide clips, under phone ones
+    box = (px - lw - 44, py - 32, px, py)
+    f.d.rounded_rectangle(box, 16, fill=(8, 14, 11), outline=(40, 56, 48), width=1)
+    f.d.ellipse((box[0] + 13, py - 20, box[0] + 21, py - 12), fill=BAD)   # the "rec" dot
+    f.d.text((box[0] + 30, py - 16), label, font=font, fill=(170, 186, 178), anchor="lm")
     return True
 
 # ---------- demo-clip slots ----------
