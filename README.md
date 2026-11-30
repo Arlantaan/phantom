@@ -83,7 +83,8 @@ Wi-Fi Direct link, each in its own window, then opens the console at http://loca
 1. While online, click **Prepare for offline** in the console until it shows **Ready offline ✓** (Chrome allows one language pack per click).
 2. Cloud answers need an App Check debug token: register one in the Firebase console and put it in
    `phantom_node/static/appcheck-debug.local.js` as `export const APP_CHECK_DEBUG_TOKEN = "…";` (git-ignored).
-   Without it, the station still answers with local AI.
+   Without it, the station still answers with local AI. The token must belong to a Firebase project you
+   control: see [Run PHANTOM on your own Firebase project](docs/YOUR-OWN-FIREBASE.md).
 3. `start-phantom.bat demo` starts a clean station with empty data, which is useful for a demo. Your earlier data is left untouched.
 
 **Phones:** build the app from `android/` (Android Studio, or `gradlew assembleDebug`). It carries a small world
